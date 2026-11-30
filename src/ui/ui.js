@@ -284,7 +284,7 @@ gb.on('tab', t => {
   if (t.id === S.active) renderToolbar();
 });
 gb.on('focus-address', () => { addr.focus(); addr.select(); });
-gb.on('settings', s => { settings = s; document.body.classList.toggle('no-fx', !s.effects); renderBookmarks(); });
+gb.on('settings', s => { settings = s; document.body.classList.toggle('no-fx', !s.effects); renderBookmarks(); renderExt(); });
 gb.on('bookmarks', b => { bookmarks = b; renderBookmarks(); });
 gb.on('downloads', d => {
   const btn = $('#dlBtn');
@@ -295,15 +295,51 @@ gb.on('downloads', d => {
 gb.on('download-started', () => { const b = $('#dlBtn'); b.classList.remove('bounce'); void b.offsetWidth; b.classList.add('bounce'); });
 gb.on('update', u => $('#updDot').classList.toggle('hidden', !(u && (u.status === 'ready' || u.status === 'manual'))));
 gb.on('notice', n => { const r = $('#menuBtn').getBoundingClientRect(); gb.send('popup', { kind: 'notice', data: { ...n, rect: { right: innerWidth - r.right, y: r.bottom + 6 } } }); });
-gb.on('extensions-changed', () => {
-  // a <browser-action-list> magától frissül; itt csak újrarajzoljuk a biztonság kedvéért
-  const el = $('#extActions'); if (el && el.getAttribute('partition')) el.setAttribute('partition', 'persist:glass');
+/* ---------- bővítmények: kitűzött gombok + gyűjtő (puzzle) menü ---------- */
+const EXT_P = 'persist:glass';
+const BA = window.browserAction;
+let extState = { actions: [], activeTabId: -1 };
+function extPins() {
+  const ids = extState.actions.map(a => a.id);
+  const p = settings && settings.extPinned;
+  return Array.isArray(p) ? p.filter(id => ids.includes(id)) : ids; // még nincs beállítva: mind kint van, mint eddig
+}
+function renderExt() {
+  const box = $('#extPinned'); if (!box) return;
+  const pins = extPins(), tab = extState.activeTabId > -1 ? extState.activeTabId : -1;
+  // a sorrend a kitűzés sorrendje
+  for (const el of [...box.children]) if (!pins.includes(el.id)) el.remove();
+  pins.forEach((id, i) => {
+    let el = box.querySelector(`[id="${CSS.escape(id)}"]`);
+    if (!el) { el = document.createElement('button', { is: 'browser-action' }); el.id = id; el.className = 'action'; el.partition = EXT_P; el.alignment = 'bottom left'; }
+    if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+    if (el.tab !== tab) el.tab = tab; else if (el.update) el.update();
+  });
+  $('#extBtn').classList.toggle('hidden', !extState.actions.length);
+}
+if (BA && !gb.overlay) {
+  BA.addEventListener('update', st => { extState = st || extState; renderExt(); });
+  BA.addObserver(EXT_P);
+  BA.getState(EXT_P).catch(() => {});
+}
+gb.on('extensions-changed', () => { if (BA) BA.getState(EXT_P).catch(() => {}); });
+$('#extBtn').addEventListener('click', () => {
+  if (openKind === 'ext') { gb.send('popup-close', 'toggle'); openKind = null; return; }
+  openKind = 'ext';
+  const r = $('#extBtn').getBoundingClientRect();
+  gb.send('popup', { kind: 'ext', data: { rect: { x: r.left, y: r.bottom + 6, right: innerWidth - r.right, w: r.width }, actions: extState.actions.map(a => ({ id: a.id, title: a.title || '' })), pinned: extPins() } });
+});
+gb.on('ext-activate', ({ id }) => {
+  // a menüből indított bővítmény: a felugró ablaka a kitűzött gombja vagy a gyűjtő gomb alatt nyílik
+  const anchor = $(`#extPinned [id="${CSS.escape(id)}"]`) || $('#extBtn');
+  const r = anchor.getBoundingClientRect();
+  BA.activate(EXT_P, { eventType: 'click', extensionId: id, tabId: extState.activeTabId, alignment: 'bottom left', anchorRect: { x: r.left, y: r.top, width: r.width, height: r.height } });
 });
 
 (async () => {
   const st = await gb.invoke('state');
   if (st) { S = st; renderTabs(); renderToolbar(); }
-  settings = await gb.invoke('settings'); document.body.classList.toggle('no-fx', !settings.effects);
+  settings = await gb.invoke('settings'); document.body.classList.toggle('no-fx', !settings.effects); renderExt();
   bookmarks = await gb.invoke('bookmarks'); renderBookmarks();
   const u = await gb.invoke('update'); $('#updDot').classList.toggle('hidden', !(u && (u.status === 'ready' || u.status === 'manual')));
 })();

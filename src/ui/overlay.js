@@ -173,6 +173,35 @@ function renderNotice(d) {
   clearTimeout(timer); timer = setTimeout(() => close('timeout'), 12000);
 }
 
+/* ---------- bővítmények gyűjtője ---------- */
+const PIN = '<svg viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3v1H7v-1l3-3-1-6Z"/><path d="M12 14v6"/></svg>';
+function renderExt(d) {
+  pop.className = 'pop glass show ext-pop';
+  const pinned = new Set(d.pinned || []);
+  const list = (d.actions || []).slice().sort((a, b) => a.title.localeCompare(b.title, 'hu'));
+  const icon = id => `crx://extension-icon/${id}/32/2?partition=${encodeURIComponent('persist:glass')}`;
+  pop.innerHTML = `<div class="ext-head"><b>Bővítmények</b><small>Tűzd ki, amit a felső sávban szeretnél látni</small></div>` +
+    (list.length ? list.map(a => `<div class="ext-row" data-id="${esc(a.id)}"><button class="ext-go" title="Megnyitás"><img src="${icon(a.id)}" alt=""><span>${esc(a.title || a.id)}</span></button><button class="ext-pin${pinned.has(a.id) ? ' on' : ''}" title="${pinned.has(a.id) ? 'Levétel a sávról' : 'Kitűzés a sávra'}">${PIN}</button></div>`).join('')
+      : `<div class="ext-empty">Még nincs bővítményed. Telepíts a Chrome Web Store-ból!</div>`) +
+    `<div class="sep"></div><button class="mi" data-act="manage">${I.gear}<span>Bővítmények kezelése</span></button><button class="mi" data-act="store">${I.ext}<span>Chrome Web Store</span></button>`;
+  pop.querySelectorAll('.ext-row').forEach(row => {
+    const id = row.dataset.id;
+    const img = row.querySelector('img');
+    img.onerror = () => { const i = document.createElement('i'); i.className = 'ext-letter'; i.textContent = (row.textContent.trim() || '?').charAt(0).toUpperCase(); img.replaceWith(i); };
+    row.querySelector('.ext-go').onclick = () => { close('act'); setTimeout(() => gb.send('ext-activate', { id }), 60); };
+    row.querySelector('.ext-pin').onclick = e => {
+      const b = e.currentTarget, on = !pinned.has(id);
+      if (on) pinned.add(id); else pinned.delete(id);
+      b.classList.toggle('on', on); b.title = on ? 'Levétel a sávról' : 'Kitűzés a sávra';
+      // a kitűzés sorrendje: a már kint lévők maradnak, az új a végére kerül
+      const order = (d.pinned || []).filter(x => pinned.has(x)); for (const x of pinned) if (!order.includes(x)) order.push(x);
+      d.pinned = order; gb.send('ext-pins', order);
+    };
+  });
+  pop.querySelector('[data-act=manage]').onclick = () => { gb.send('open-page', 'extensions'); close('act'); };
+  pop.querySelector('[data-act=store]').onclick = () => { gb.send('open-url', { url: 'https://chromewebstore.google.com/' }); close('act'); };
+  place(d.rect, 320);
+}
 async function render(kind, data) {
   cur = { kind, data };
   if (kind === 'suggest') return renderSuggest(data);
@@ -182,6 +211,7 @@ async function render(kind, data) {
   if (kind === 'perm') return renderPerm(data);
   if (kind === 'pwsave') return renderPwSave(data);
   if (kind === 'notice') return renderNotice(data);
+  if (kind === 'ext') return renderExt(data);
 }
 gb.on('popup', p => { W = p.w; H = p.h; render(p.kind, p.data); });
 gb.on('popup-update', p => { if (cur && cur.kind === p.kind) { cur.data = p.data; if (p.kind === 'suggest') renderSuggest(p.data); } });

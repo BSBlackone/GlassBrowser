@@ -106,10 +106,14 @@ body.loading .omni-glow { opacity: 1; width: 70%; transition: width 6s cubic-bez
 .shield b { position: absolute; top: 1px; right: 0; min-width: 17px; height: 15px; padding: 0 4px; border-radius: 8px; font-size: 9.5px; font-weight: 700; line-height: 15px; color: #06121a; background: linear-gradient(135deg, var(--a2), #67e8f9); box-shadow: 0 0 10px rgba(34,211,238,.6); display: none; }
 .shield.on b.has { display: block; animation: pop .35s var(--spring); }
 
-browser-action-list { display: flex; align-items: center; gap: 2px; }
-browser-action-list::part(action) { width: 30px; height: 30px; border-radius: 10px; background-size: 18px; transition: background-color .2s; }
-browser-action-list::part(action):hover { background-color: rgba(255,255,255,.1); }
-browser-action-list::part(badge) { font-size: 9px; border-radius: 6px; }
+.ext-bar { display: flex; align-items: center; gap: 2px; }
+.ext-pinned { display: flex; align-items: center; gap: 2px; }
+.ext-pinned:empty { display: none; }
+.ext-pinned .action { width: 30px; height: 30px; border: 0; padding: 0; outline: none; border-radius: 10px; background-color: transparent; background-position: center; background-repeat: no-repeat; background-size: 18px; position: relative; cursor: default; transition: background-color .2s, transform .3s var(--spring, ease); -webkit-app-region: no-drag; }
+.ext-pinned .action:hover { background-color: rgba(255,255,255,.1); }
+.ext-pinned .action:active { transform: scale(.92); }
+.ext-pinned .action.no-icon::after { content: attr(data-letter); text-transform: uppercase; font-size: 11px; font-weight: 700; color: #fff; background: rgba(255,255,255,.18); border-radius: 6px; position: absolute; inset: 6px; display: grid; place-items: center; }
+.ext-pinned .action .badge { position: absolute; right: 1px; bottom: 2px; height: 12px; max-width: 100%; padding: 0 3px; border-radius: 6px; font-size: 9px; line-height: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; pointer-events: none; box-shadow: 0 0 0 1.5px rgba(10,8,30,.85); }
 
 #dlBtn .ring { position: absolute; inset: 1px; width: 32px; height: 32px; transform: rotate(-90deg); display: none; }
 #dlBtn .ring circle { fill: none; stroke: var(--a2); stroke-width: 2.4; stroke-dasharray: 100.5; stroke-dashoffset: calc(100.5 - 100.5 * var(--p, 0)); transition: stroke-dashoffset .4s; filter: drop-shadow(0 0 4px var(--a2)); }

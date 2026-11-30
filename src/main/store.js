@@ -58,6 +58,7 @@ function init() {
       perms: {}, // origin -> { media: true, geolocation: false, ... }
       blockedTotal: 0,
       importOffered: false,
+      extPinned: null, // a felső sávra kitűzött bővítmények (null: még nem állította be → mind)
       savedBytes: 0,
       shortcuts: [
         { title: 'YouTube', url: 'https://www.youtube.com/' },

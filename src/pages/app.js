@@ -220,7 +220,8 @@ function resText(k, r) {
   else t = `${r.count.toLocaleString('hu-HU')} átvéve ✓` + (r.found > r.count ? ` (${(r.found - r.count).toLocaleString('hu-HU')} már megvolt)` : '');
   if (r.skipped) t += ` · ${r.skipped} már megvolt`;
   const sep = () => (t ? ' · ' : '');
-  if (r.locked) t += sep() + `<span class="bad">${r.locked.toLocaleString('hu-HU')} nem olvasható (a Chrome új védelme miatt) – ${k === 'cookies' ? 'ezeken az oldalakon egyszer újra be kell jelentkezni' : 'exportáld a jelszavakat CSV-be a chrome://password-manager/settings oldalon, és azt importáld lent'}</span>`;
+  if (r.locked && k === 'cookies') t += sep() + `<span class="soft">${r.locked.toLocaleString('hu-HU')} bejelentkezést a Chrome védelme egyik böngészőbe sem engedi átvinni – ezeken az oldalakon egyszer lépj be újra, a jelszót a GlassBrowser kitölti</span>`;
+  else if (r.locked) t += sep() + `<span class="soft">${r.locked.toLocaleString('hu-HU')} jelszót a Chrome védelme miatt az exportjával kell átvenni</span> <button class="btn primary sm" data-a="pwexp">Átvétel most</button>`;
   if (r.failed && k === 'extensions') t += sep() + `<span class="bad">${r.failed} nem települt${r.names && r.names.length ? ': ' + esc(r.names.join(', ')) : ''}</span>`;
   return t;
 }
@@ -237,6 +238,33 @@ $('#iRun').onclick = async () => {
   loaded.bookmarks = loaded.history = loaded.passwords = loaded.extensions = false;
 };
 glass.on('import-progress', m => { const b = $('#iRun'); if (b.disabled) b.textContent = m.startsWith('extensions:') ? 'Bővítmény: ' + m.slice(11) : (WHAT[m] || m) + '…'; });
+/* a védett jelszavak átvétele a forrásböngésző saját exportjával */
+const BRN = id => (BR.find(b => b.id === id) || {}).name || 'Chrome';
+async function startPwExport() {
+  const id = $('#iBrowser').value, name = BRN(id);
+  const r = await G('importPwExport', { browser: id, profile: $('#iProfile').value });
+  const box = $('#iPwExp'); box.classList.remove('hidden');
+  box.innerHTML = `<h3>Jelszavak átvétele – ${esc(name)}</h3>
+    <ol class="steps">
+      <li>${r.opened ? `Megnyitottam a(z) ${esc(name)} jelszóbeállításait.` : `Nyisd meg a(z) ${esc(name)} böngészőt, és illeszd be a címsorba: <code>${esc(r.url)}</code> (már a vágólapon van).`}</li>
+      <li>Kattints a <b>Jelszavak exportálása</b> gombra, erősítsd meg a Windows jelszavaddal / PIN-kóddal, majd mentsd el a fájlt (pl. a Letöltések mappába).</li>
+      <li>A GlassBrowser magától átveszi, utána a CSV fájlt a Lomtárba teszi, hogy ne maradjon titkosítatlanul a gépen.</li>
+    </ol>
+    <div class="row"><div><small id="iPwState"><span class="spin"></span> Várom az exportált fájlt…</small></div><div style="display:flex;gap:8px"><button class="btn ghost sm" id="iPwPick">Kiválasztom kézzel</button><button class="btn ghost sm" id="iPwCancel">Mégse</button></div></div>`;
+  $('#iPwPick').onclick = async () => { const res = await G('importFile'); if (res) { G('importPwExportStop'); box.classList.add('hidden'); showResult(res); loaded.passwords = false; } };
+  $('#iPwCancel').onclick = () => { G('importPwExportStop'); box.classList.add('hidden'); };
+  box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+$('#iRes').addEventListener('click', e => { if (e.target.closest('[data-a=pwexp]')) startPwExport(); });
+glass.on('pw-export', m => {
+  const box = $('#iPwExp'); if (!box || box.classList.contains('hidden')) return;
+  if (m.state === 'done') {
+    box.innerHTML = `<h3>Jelszavak átvéve ✓</h3><div class="row"><div><b>${m.count.toLocaleString('hu-HU')} új jelszó</b><small>${m.skipped ? m.skipped.toLocaleString('hu-HU') + ' már megvolt · ' : ''}a(z) ${esc(m.file)} fájlt a Lomtárba tettem</small></div><button class="btn ghost sm" id="iPwOk">Rendben</button></div>`;
+    $('#iPwOk').onclick = () => box.classList.add('hidden');
+    $$('#iRes [data-a=pwexp]').forEach(b => { const sp = b.previousElementSibling; if (sp) sp.textContent = 'átvéve az exporttal ✓'; b.style.display = 'none'; });
+    loaded.passwords = false;
+  } else if (m.state === 'timeout') { const st = $('#iPwState'); if (st) st.textContent = 'Nem érkezett fájl – válaszd ki kézzel, vagy kezdd újra.'; }
+});
 $('#iFile').onclick = async () => { const r = await G('importFile'); if (r) { showResult(r); loaded.bookmarks = loaded.passwords = false; } };
 
 const LOAD = { passwords: loadPasswords, import: loadImport, settings: defState, shield: loadShield, privacy: loadPerms, history: () => loadHistory(true), bookmarks: loadBookmarks, downloads: loadDownloads, extensions: loadExt, about: loadAbout, hub: loadHub };

@@ -339,6 +339,41 @@ function parseBookmarkHtml(html) {
   return out;
 }
 
+/* ---------- jelszavak a böngésző saját CSV exportjával (a Chrome 127+ védett jelszavaihoz) ---------- */
+const PF = process.env.ProgramFiles || 'C:\\Program Files', PF86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+// [Windows exe relatív útvonal(ak) a Program Files / LocalAppData alatt, macOS app, Linux parancs, jelszóoldal]
+const EXE = {
+  chrome: [['Google\\Chrome\\Application\\chrome.exe'], 'Google Chrome', 'google-chrome', 'chrome://password-manager/settings'],
+  brave: [['BraveSoftware\\Brave-Browser\\Application\\brave.exe'], 'Brave Browser', 'brave-browser', 'brave://password-manager/settings'],
+  edge: [['Microsoft\\Edge\\Application\\msedge.exe'], 'Microsoft Edge', 'microsoft-edge', 'edge://settings/passwords'],
+  opera: [['Programs\\Opera\\opera.exe', 'Programs\\Opera\\launcher.exe'], 'Opera', 'opera', 'opera://settings/passwords'],
+  operagx: [['Programs\\Opera GX\\opera.exe', 'Programs\\Opera GX\\launcher.exe'], 'Opera GX', null, 'opera://settings/passwords'],
+  vivaldi: [['Vivaldi\\Application\\vivaldi.exe'], 'Vivaldi', 'vivaldi', 'chrome://password-manager/settings'],
+  yandex: [['Yandex\\YandexBrowser\\Application\\browser.exe'], 'Yandex', null, 'browser://passwords'],
+  chromium: [['Chromium\\Application\\chrome.exe'], 'Chromium', 'chromium', 'chrome://password-manager/settings'],
+  arc: [[], 'Arc', null, 'chrome://password-manager/settings'],
+};
+function browserExe(id) {
+  const e = EXE[id]; if (!e) return null;
+  if (WIN) { for (const rel of e[0]) for (const base of [LOCAL, PF, PF86]) { const f = path.join(base, rel); if (exists(f)) return f; } return null; }
+  if (MAC) { const name = e[1]; const f = path.join('/Applications', name + '.app', 'Contents', 'MacOS', name); return exists(f) ? f : null; }
+  if (e[2]) for (const d of (process.env.PATH || '').split(':')) { const f = path.join(d, e[2]); if (exists(f)) return f; }
+  return null;
+}
+// megnyitja a forrásböngésző jelszó-beállításait (ahol a „Jelszavak exportálása” gomb van)
+function openPasswordExport(id, profile) {
+  const e = EXE[id]; if (!e) throw new Error('Ennél a böngészőnél nincs jelszóexport');
+  const exe = browserExe(id);
+  const url = e[3];
+  if (exe) {
+    const args = []; if (profile) args.push('--profile-directory=' + profile);
+    args.push(url);
+    const { spawn } = require('child_process');
+    try { spawn(exe, args, { detached: true, stdio: 'ignore' }).unref(); return { url, opened: true }; } catch {}
+  }
+  return { url, opened: false };
+}
+
 /* ---------- maga az importálás ---------- */
 async function run(opts, hooks) {
   const { browser, profile, what = [] } = opts;
@@ -368,4 +403,4 @@ async function run(opts, hooks) {
   return result;
 }
 
-module.exports = { detect, run, parseBookmarkHtml, _test: { decrypt, der, nssDecrypt, chromiumBookmarks } };
+module.exports = { detect, run, parseBookmarkHtml, openPasswordExport, _test: { decrypt, der, nssDecrypt, chromiumBookmarks } };

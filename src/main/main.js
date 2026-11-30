@@ -459,6 +459,8 @@ function cmd(bw, name, a) {
     case 'find-next': return bw.ui('find-next', { forward: a !== false });
     case 'find-stop': if (wc) wc.stopFindInPage(a === 'activate' ? 'activateSelection' : 'keepSelection'); return;
     case 'bookmark': if (t && !t.internal) { history.toggleBookmark(t.url, t.title); bw.sendTab(t); broadcastUI('bookmarks', history.bookmarks()); } return;
+    case 'ext-pins': { const st = store.get().settings; st.data.extPinned = Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(0, 200) : null; st.save(); broadcastUI('settings', publicSettings()); return; }
+    case 'ext-activate': return bw.ui('ext-activate', a);
     case 'toggle-bookmarks-bar': { const st = store.get().settings; st.data.bookmarksBar = !st.data.bookmarksBar; st.save(); broadcastUI('settings', publicSettings()); return; }
     case 'open-page': { const url = 'glass://' + a.replace(/#/, '/#'); const ex = bw.tabs.find(x => x.url.startsWith('glass://' + a.split('#')[0])); if (ex) { bw.select(ex.id); if (a.includes('#')) ex.load(url); return; } return bw.newTab({ url }); }
     case 'print': if (wc) wc.print(); return;
@@ -626,6 +628,14 @@ const pageApi = {
     broadcastUI('bookmarks', history.bookmarks());
     return res;
   },
+  // a védett (Chrome 127+) jelszavakhoz: a forrásböngésző saját CSV exportja, amit magunktól átveszünk
+  importPwExport: ({ browser, profile }) => {
+    const r = importer.openPasswordExport(browser, profile);
+    clipboard.writeText(r.url);
+    watchPwCsv();
+    return r;
+  },
+  importPwExportStop: () => stopPwCsv(),
   importFile: async () => {
     const r = await dialog.showOpenDialog({ properties: ['openFile'], title: 'Exportált jelszavak (CSV) vagy könyvjelzők (HTML)', filters: [{ name: 'CSV vagy HTML', extensions: ['csv', 'html', 'htm'] }] });
     if (r.canceled) return null;
@@ -639,6 +649,36 @@ const pageApi = {
   },
 };
 
+
+/* ---------- az exportált jelszó CSV figyelése (Letöltések, Dokumentumok, Asztal) ---------- */
+let pwWatch = null;
+function stopPwCsv() { if (pwWatch) { clearInterval(pwWatch.timer); pwWatch = null; } }
+function watchPwCsv() {
+  stopPwCsv();
+  const dirs = [...new Set([...['downloads', 'documents', 'desktop'].map(k => { try { return app.getPath(k); } catch { return null; } }), path.join(app.getPath('home'), 'Downloads')].filter(Boolean))];
+  const start = Date.now() - 5000, sizes = new Map(), bad = new Set();
+  pwWatch = { timer: setInterval(tick, 1500), until: Date.now() + 20 * 60 * 1000 };
+  function tick() {
+    if (!pwWatch) return;
+    if (Date.now() > pwWatch.until) { stopPwCsv(); broadcastPages('pw-export', { state: 'timeout' }); return; }
+    for (const d of dirs) {
+      let names = []; try { names = fs.readdirSync(d).filter(n => /\.csv$/i.test(n)); } catch { continue; }
+      for (const n of names) {
+        const f = path.join(d, n); let st; try { st = fs.statSync(f); } catch { continue; }
+        if (st.mtimeMs < start || !st.size || bad.has(f + st.mtimeMs)) continue;
+        // csak ha a mérete már nem változik (a mentés befejeződött)
+        if (sizes.get(f) !== st.size) { sizes.set(f, st.size); continue; }
+        let r; try { r = passwords.importCsv(fs.readFileSync(f, 'utf8')); } catch { bad.add(f + st.mtimeMs); continue; }
+        stopPwCsv();
+        // a CSV titkosítatlanul tartalmazza a jelszavakat: a Lomtárba tesszük
+        shell.trashItem(f).catch(() => { try { fs.unlinkSync(f); } catch {} });
+        broadcastPages('pw-export', { state: 'done', count: r.added, skipped: r.skipped, file: n });
+        const bw = lastWin(); if (bw) { if (bw.win.isMinimized()) bw.win.restore(); bw.win.focus(); }
+        return;
+      }
+    }
+  }
+}
 
 /* ---------- importálás: az átvett adatok beírása a GlassBrowserbe ---------- */
 function importHooks(progress = () => {}) {
