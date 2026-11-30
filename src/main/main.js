@@ -17,6 +17,8 @@ sw('enable-quic');
 sw('enable-smooth-scrolling');
 sw('enable-features', 'ParallelDownloading,BackForwardCache,CanvasOopRasterization,PlatformHEVCDecoderSupport,ThrottleDisplayNoneAndVisibilityHiddenCrossOriginIframes,WebAssemblyLazyCompilation,LazyFrameLoading,LazyImageLoading');
 sw('disable-features', 'HardwareMediaKeyHandling,MediaSessionService');
+// memóriatakarékosság: az azonos oldalhoz tartozó lapok osztozzanak egy renderelő folyamaton
+sw('process-per-site');
 sw('autoplay-policy', 'document-user-activation-required');
 app.setAppUserModelId('app.glassbrowser');
 
@@ -1045,10 +1047,24 @@ app.whenReady().then(() => {
   setInterval(() => updater.check(false), 6 * 3600e3);
   setInterval(() => adblock.refresh(false), 3 * 3600e3);
 
-  // alvó fülek: a régóta nem használt fülek felszabadítják a memóriát
+  // alvó fülek: a régóta nem használt fülek felszabadítják a memóriát.
+  // 1) idő alapján (sleepMinutes), 2) ha a memóriahasználat így is magas, a legrégebben
+  //    használt háttérfüleket soron kívül is elaltatjuk (LRU), amíg a határ alá nem kerül.
+  const MEM_LIMIT_KB = 1_200_000; // ~1,2 GB összes folyamat – efölött agresszív takarítás
+  const sleepable = t => t !== t.bw.active && !t.sleeping && t.wc && !t.audible && !t.wc.isDevToolsOpened();
+  const totalMemKB = () => { try { return app.getAppMetrics().reduce((s, m) => s + ((m.memory && m.memory.workingSetSize) || 0), 0); } catch { return 0; } };
   setInterval(() => {
     if (!S().sleepTabs) return;
     const lim = Date.now() - S().sleepMinutes * 60e3;
-    for (const w of windows) for (const t of w.tabs) if (t !== w.active && !t.sleeping && t.wc && !t.audible && t.lastActive < lim && !t.wc.isDevToolsOpened()) t.sleep();
-  }, 60e3);
+    for (const w of windows) for (const t of w.tabs) if (sleepable(t) && t.lastActive < lim) t.sleep();
+    // memóriahatár: ha így is magas a fogyasztás, a két legfrissebb háttérfülön kívül
+    // minden háttérfület elaltatunk (a lemérés az altatás után csak késéssel frissül, ezért
+    // nem fülenként mérünk, hanem a legfrissebbeket hagyjuk ébren)
+    if (totalMemKB() > MEM_LIMIT_KB) {
+      const cands = [];
+      for (const w of windows) for (const t of w.tabs) if (sleepable(t)) cands.push(t);
+      cands.sort((a, b) => b.lastActive - a.lastActive); // legfrissebb elöl
+      for (let i = 2; i < cands.length; i++) cands[i].sleep();
+    }
+  }, 30e3);
 });
