@@ -32,9 +32,10 @@
 </main>
 <div class="modal hidden" id="addModal">
   <form class="modal-card glass" id="addForm">
-    <div class="modal-head"><h3>Gyorslink hozzáadása</h3></div>
+    <div class="modal-head"><h3 id="aHead">Gyorslink hozzáadása</h3></div>
     <div class="field"><label>Név</label><input id="aTitle" placeholder="pl. YouTube"></div>
     <div class="field"><label>Cím</label><input id="aUrl" placeholder="https://…" required></div>
+    <div class="field"><label>Ikon URL <small>(opcionális)</small></label><input id="aIcon" placeholder="https://… – üresen hagyva automatikus" autocomplete="off" spellcheck="false"></div>
     <div class="modal-actions"><button type="button" class="btn ghost" id="aCancel">Mégse</button><button class="btn primary">Mentés</button></div>
   </form>
 </div>

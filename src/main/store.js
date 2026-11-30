@@ -69,6 +69,7 @@ function init() {
         { title: 'Facebook', url: 'https://www.facebook.com/' },
         { title: 'Wikipédia', url: 'https://hu.wikipedia.org/' },
       ],
+      hiddenTop: [], // elrejtett „gyakran látogatott” csempék (origin lista)
     }),
     history: new JsonStore('history', []),
     bookmarks: new JsonStore('bookmarks', []),

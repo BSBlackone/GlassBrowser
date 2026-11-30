@@ -668,7 +668,7 @@ const pageApi = {
     broadcastUI('settings', publicSettings());
     return publicSettings();
   },
-  newtab: () => ({ offerImport: offerImport(), top: history.top(8), shortcuts: S().shortcuts, blocked: S().blockedTotal, engine: (store.SEARCH[S().search] || store.SEARCH.google).name, effects: S().effects }),
+  newtab: () => ({ offerImport: offerImport(), top: history.top(8), shortcuts: S().shortcuts, hidden: S().hiddenTop || [], blocked: S().blockedTotal, engine: (store.SEARCH[S().search] || store.SEARCH.google).name, effects: S().effects }),
   search: (q) => searchUrl(q),
   history: (o) => history.list(o),
   historyRemove: (urls) => history.remove(urls),
