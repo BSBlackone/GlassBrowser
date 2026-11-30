@@ -1,0 +1,132 @@
+// Beépített hirdetés- és követésblokkoló: a Brave motorja (adblock-rust) a Brave listáival,
+// hálózati blokkolás + elrejtő (kozmetikai) szabályok + scriptletek (pl. YouTube hirdetések), oldalankénti kikapcsolással
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { app, ipcMain, net, webContents } = require('electron');
+const { Engine, FilterSet } = require('adblock-rs');
+const store = require('./store');
+const { build } = require('./engine-build');
+
+let engine = null;
+let kind = null;
+const sessions = new Set();
+const counts = new Map(); // webContentsId -> { n, hosts }
+let onCount = () => {};
+const resDir = () => app.isPackaged ? path.join(process.resourcesPath, 'adblock') : path.join(__dirname, '..', '..', 'resources', 'adblock');
+const cacheFile = k => path.join(app.getPath('userData'), `adblock-${k}.dat`);
+const S = () => store.get().settings.data;
+
+function host(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } }
+function allowed(h) { if (!h) return false; return S().allow.some(d => h === d || h.endsWith('.' + d)); }
+function useKind() { return S().annoyances ? 'full' : 'standard'; }
+
+function load(k) {
+  for (const f of [cacheFile(k), path.join(resDir(), `engine-${k}.dat`)]) {
+    try {
+      const buf = fs.readFileSync(f);
+      const e = new Engine(new FilterSet(false));
+      e.deserialize(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
+      return e;
+    } catch {}
+  }
+  return null;
+}
+function ensureEngine() {
+  const k = useKind();
+  if (engine && kind === k) return engine;
+  const e = load(k);
+  if (e) { engine = e; kind = k; }
+  return engine;
+}
+// naponta egyszer frissítjük a listákat a háttérben (a Brave is így csinálja)
+let refreshing = false;
+async function refresh(force) {
+  const k = useKind(), f = cacheFile(k);
+  if (refreshing) return;
+  try { if (!force && Date.now() - fs.statSync(f).mtimeMs < 24 * 3600e3) return; } catch {}
+  refreshing = true;
+  try {
+    const r = await build(u => net.fetch(u), { cookies: k === 'full' });
+    fs.writeFileSync(f, r.data);
+    if (useKind() === k) { engine = r.engine; kind = k; }
+  } catch (err) { console.warn('szűrőlista frissítés:', err.message); }
+  refreshing = false;
+}
+
+function bump(wcId, url) {
+  let c = counts.get(wcId);
+  if (!c) counts.set(wcId, c = { n: 0, hosts: new Map() });
+  c.n++;
+  const h = host(url); c.hosts.set(h, (c.hosts.get(h) || 0) + 1);
+  const st = store.get().settings; st.data.blockedTotal++; st.save(5000);
+  onCount(wcId, c.n);
+}
+function wcOf(d) { const wc = d.webContents || (d.webContentsId && webContents.fromId(d.webContentsId)); return wc && !wc.isDestroyed() ? wc : null; }
+const TYPES = { subFrame: 'sub_frame', stylesheet: 'stylesheet', script: 'script', image: 'image', font: 'font', object: 'object', xhr: 'xmlhttprequest', ping: 'ping', cspReport: 'csp_report', media: 'media', webSocket: 'websocket', other: 'other' };
+
+function onBeforeRequest(d, cb) {
+  const e = S().adblock && d.resourceType !== 'mainFrame' && ensureEngine();
+  if (!e || !/^(https?|wss?):/.test(d.url)) return cb({});
+  const wc = wcOf(d);
+  const top = wc ? wc.getURL() : '';
+  if (!top || allowed(host(top)) || /^(glass|chrome-extension|devtools):/.test(top)) return cb({});
+  let src = top;
+  try { if (d.frame && d.frame.url && /^https?:/.test(d.frame.url)) src = d.frame.url; } catch {}
+  let r;
+  try { r = e.check(d.url, src, TYPES[d.resourceType] || 'other', d.method || 'GET', true); } catch { return cb({}); }
+  if (r.redirect && /^data:/.test(r.redirect)) { bump(d.webContentsId, d.url); return cb({ redirectURL: r.redirect }); }
+  if (r.should_block) { bump(d.webContentsId, d.url); return cb({ cancel: true }); }
+  if (r.rewritten_url && r.rewritten_url !== d.url) return cb({ redirectURL: r.rewritten_url });
+  cb({});
+}
+
+let ipcReady = false;
+function setupIpc() {
+  if (ipcReady) return; ipcReady = true;
+  // a keret első betöltésekor: elrejtő szabályok + scriptletek az adott oldalhoz (szinkron, hogy a scriptletek az oldal kódja előtt fussanak)
+  ipcMain.on('gb-cosmetic', (ev, url) => {
+    // a returnValue csak egyszer állítható (az azonnal válaszol)
+    let out = null;
+    try {
+      const e = S().adblock && S().cosmetic && ensureEngine();
+      const top = ev.sender && !ev.sender.isDestroyed() ? ev.sender.getURL() : url;
+      if (e && /^https?:/.test(url) && !allowed(host(top)) && !allowed(host(url))) {
+        const r = e.urlCosmeticResources(url);
+        out = { hide: r.hide_selectors || [], script: r.injected_script || '', exceptions: r.exceptions || [], generichide: !!r.generichide, procedural: (r.procedural_actions || []).slice(0, 300) };
+      }
+    } catch {}
+    ev.returnValue = out;
+  });
+  // az oldalon megjelenő osztályok/azonosítók alapján az általános elrejtő szabályok
+  ipcMain.handle('gb-cosmetic-ids', (ev, classes, ids, exceptions) => {
+    try {
+      const e = S().adblock && S().cosmetic && ensureEngine();
+      if (!e) return [];
+      return e.hiddenClassIdSelectors((classes || []).slice(0, 2000), (ids || []).slice(0, 2000), exceptions || []);
+    } catch { return []; }
+  });
+}
+function enable(ses) {
+  if (sessions.has(ses)) return;
+  sessions.add(ses);
+  ensureEngine();
+  setupIpc();
+  ses.registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, '..', 'preload', 'cosmetic.js') });
+  ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, onBeforeRequest);
+}
+
+module.exports = {
+  enable, refresh, allowed, host,
+  setOnCount(f) { onCount = f; },
+  resetCount(wcId) { counts.delete(wcId); },
+  count(wcId) { const c = counts.get(wcId); return c ? c.n : 0; },
+  details(wcId) { const c = counts.get(wcId); return c ? [...c.hosts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12) : []; },
+  toggleSite(h) {
+    const st = store.get().settings, al = st.data.allow, i = al.indexOf(h);
+    if (i >= 0) al.splice(i, 1); else al.push(h);
+    st.save(); return i >= 0; // true = a blokkolás újra be van kapcsolva
+  },
+  settingsChanged() { ensureEngine(); refresh(false); },
+  ready: () => !!ensureEngine(),
+};

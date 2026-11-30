@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<title>Új lap</title>
+<link rel="stylesheet" href="/ui/styles.css">
+<link rel="stylesheet" href="page.css">
+<link rel="stylesheet" href="newtab.css">
+</head>
+<body>
+<div class="aurora" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="blob b4"></span></div>
+<div class="noise" aria-hidden="true"></div>
+<main class="page nt">
+  <div class="clock reveal" id="clock"></div>
+  <div class="greet reveal" style="--d:.06s" id="greet"></div>
+  <form class="search glass reveal" style="--d:.12s" id="search">
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+    <input id="q" autocomplete="off" spellcheck="false" placeholder="Keresés">
+    <button type="submit" class="go" title="Keresés"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+  </form>
+  <div class="tiles reveal" style="--d:.18s" id="tiles"></div>
+  <div class="stats reveal" style="--d:.26s">
+    <div class="stat glass"><div class="si"><svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.1 8.2 7.5 9.5 4.4-1.3 7.5-4.9 7.5-9.5V6Z"/><path d="m8.8 12 2.2 2.2 4.4-4.4"/></svg></div><div><b id="sBlocked">0</b><span>blokkolt hirdetés és követő</span></div></div>
+    <div class="stat glass"><div class="si t"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg></div><div><b id="sTime">0 mp</b><span>megtakarított idő</span></div></div>
+    <div class="stat glass"><div class="si d"><svg viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6Z"/></svg></div><div><b id="sData">0 MB</b><span>megspórolt adatforgalom</span></div></div>
+  </div>
+</main>
+<div class="modal hidden" id="addModal">
+  <form class="modal-card glass" id="addForm">
+    <div class="modal-head"><h3>Gyorslink hozzáadása</h3></div>
+    <div class="field"><label>Név</label><input id="aTitle" placeholder="pl. YouTube"></div>
+    <div class="field"><label>Cím</label><input id="aUrl" placeholder="https://…" required></div>
+    <div class="modal-actions"><button type="button" class="btn ghost" id="aCancel">Mégse</button><button class="btn primary">Mentés</button></div>
+  </form>
+</div>
+<script src="newtab.js"></script>
+</body>
+</html>

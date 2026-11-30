@@ -1,0 +1,145 @@
+{
+  "name": "glassbrowser",
+  "version": "1.0.0",
+  "description": "GlassBrowser – gyors, üveg stílusú böngésző Brave-féle hirdetésblokkolóval és Chrome bővítményekkel",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:adblock": "node scripts/build-adblock.js",
+    "dist:win": "electron-builder --win --x64 --publish never",
+    "dist:mac": "electron-builder --mac --publish never"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bsblackone/glassbrowser.git"
+  },
+  "keywords": [],
+  "author": "BSBlackone",
+  "license": "UNLICENSED",
+  "bugs": {
+    "url": "https://github.com/bsblackone/glassbrowser/issues"
+  },
+  "homepage": "https://github.com/bsblackone/glassbrowser#readme",
+  "dependencies": {
+    "adblock-rs": "^0.13.6",
+    "electron-chrome-extensions": "^4.10.0",
+    "electron-chrome-web-store": "^0.13.0",
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^39.8.10",
+    "electron-builder": "^26.0.12"
+  },
+  "productName": "GlassBrowser",
+  "private": true,
+  "build": {
+    "appId": "app.glassbrowser",
+    "productName": "GlassBrowser",
+    "copyright": "© BSBlackone",
+    "npmRebuild": false,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!**/*.map"
+    ],
+    "asarUnpack": [
+      "node_modules/adblock-rs/js/index.node"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/adblock",
+        "to": "adblock"
+      }
+    ],
+    "protocols": [
+      {
+        "name": "Webcím",
+        "schemes": [
+          "http",
+          "https"
+        ]
+      }
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "html",
+          "htm"
+        ],
+        "name": "HTML dokumentum",
+        "role": "Viewer"
+      },
+      {
+        "ext": "pdf",
+        "name": "PDF dokumentum",
+        "role": "Viewer"
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "BSBlackone",
+        "repo": "GlassBrowser",
+        "releaseType": "release"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "GlassBrowser-Setup-${version}.exe",
+      "executableName": "GlassBrowser"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "GlassBrowser",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
+      "artifactName": "GlassBrowser-${version}-${arch}.${ext}",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "darkModeSupport": true,
+      "extendInfo": {
+        "NSCameraUsageDescription": "A weboldalak kérhetik a kamerát.",
+        "NSMicrophoneUsageDescription": "A weboldalak kérhetik a mikrofont.",
+        "NSLocationUsageDescription": "A weboldalak kérhetik a helyet."
+      }
+    },
+    "dmg": {
+      "title": "GlassBrowser ${version}"
+    }
+  }
+}

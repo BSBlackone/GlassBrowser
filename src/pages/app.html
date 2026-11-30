@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<title>Beállítások</title>
+<link rel="stylesheet" href="/ui/styles.css">
+<link rel="stylesheet" href="page.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="aurora" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="blob b4"></span></div>
+<div class="noise" aria-hidden="true"></div>
+<div class="page app">
+  <aside class="side glass">
+    <div class="side-brand"><div class="logo"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5Z"/></svg></div><span>Glass<b>Browser</b></span></div>
+    <nav id="nav">
+      <a data-sec="settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Általános</a>
+      <a data-sec="shield"><svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.1 8.2 7.5 9.5 4.4-1.3 7.5-4.9 7.5-9.5V6Z"/><path d="m8.8 12 2.2 2.2 4.4-4.4"/></svg>GlassShield</a>
+      <a data-sec="privacy"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Adatvédelem</a>
+      <a data-sec="speed"><svg viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6Z"/></svg>Teljesítmény</a>
+      <a data-sec="hub"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>YouTube és GlassHub</a>
+      <div class="nav-sep"></div>
+      <a data-sec="history"><svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4M12 8v4l3 2"/></svg>Előzmények</a>
+      <a data-sec="bookmarks"><svg viewBox="0 0 24 24"><path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.6L12 16.7l-5.1 2.7 1-5.6-4.1-4 5.7-.8Z"/></svg>Könyvjelzők</a>
+      <a data-sec="downloads"><svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19h14"/></svg>Letöltések</a>
+      <a data-sec="extensions"><svg viewBox="0 0 24 24"><path d="M9 4h4v3a2 2 0 1 0 4 0V4h3v6h-3a2 2 0 1 0 0 4h3v6h-6v-3a2 2 0 1 0-4 0v3H4v-6h3a2 2 0 1 0 0-4H4V4Z"/></svg>Bővítmények</a>
+      <div class="nav-sep"></div>
+      <a data-sec="about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>Névjegy és frissítés</a>
+    </nav>
+  </aside>
+
+  <main class="content" id="content">
+    <!-- Általános -->
+    <section data-sec="settings">
+      <header class="hero small"><h1>Általános</h1><p>Kereső, indulás, letöltések, megjelenés.</p></header>
+      <div class="card glass">
+        <div class="row"><div><b>Keresőmotor</b><small>A címsorban és az új lapon használt kereső</small></div><select id="search"></select></div>
+        <div class="row"><div><b>Indításkor</b><small>Mi nyíljon meg a böngésző indulásakor</small></div><select id="startup"><option value="restore">Az előző lapok visszaállítása</option><option value="newtab">Új lap</option></select></div>
+        <label class="row switch"><div><b>Könyvjelzősáv</b><small>Ctrl+Shift+B</small></div><input type="checkbox" data-k="bookmarksBar"><span class="track"><span class="knob"></span></span></label>
+        <label class="row switch"><div><b>Animált üveg háttér</b><small>A lassan mozgó aurora effekt (kikapcsolva kevesebb GPU)</small></div><input type="checkbox" data-k="effects"><span class="track"><span class="knob"></span></span></label>
+      </div>
+      <div class="card glass">
+        <div class="row"><div><b>Letöltések helye</b><small id="dlDir">Alapértelmezett Letöltések mappa</small></div><button class="btn ghost sm" id="pickDir">Módosítás</button></div>
+        <label class="row switch"><div><b>Mindig kérdezzen rá a mentés helyére</b><small>Különben automatikusan ment</small></div><input type="checkbox" data-k="askDownload"><span class="track"><span class="knob"></span></span></label>
+      </div>
+      <div class="card glass">
+        <div class="row"><div><b>Alapértelmezett böngésző</b><small id="defState">…</small></div><button class="btn primary sm" id="setDefault">Beállítás alapértelmezettként</button></div>
+      </div>
+    </section>
+
+    <!-- GlassShield -->
+    <section data-sec="shield">
+      <header class="hero small"><h1>GlassShield</h1><p>Beépített hirdetés- és követésblokkoló a <b>Brave motorjával</b> (adblock-rust) és a Brave szűrőlistáival (EasyList, EasyPrivacy, uBlock Origin, Brave saját listák, magyar hufilter).</p></header>
+      <div class="big glass card"><div><b id="shTotal">0</b><span>blokkolt hirdetés és követő eddig</span></div><button class="btn ghost sm" id="shUpdate">Listák frissítése most</button></div>
+      <div class="card glass">
+        <label class="row switch"><div><b>Hirdetések és követők blokkolása</b><small>Hálózati szintű blokkolás minden oldalon</small></div><input type="checkbox" data-k="adblock"><span class="track"><span class="knob"></span></span></label>
+        <label class="row switch"><div><b>Elrejtő szabályok és scriptletek</b><small>Az üres hirdetéshelyek eltüntetése, YouTube hirdetések kiszedése</small></div><input type="checkbox" data-k="cosmetic"><span class="track"><span class="knob"></span></span></label>
+        <label class="row switch"><div><b>Süti-értesítések és zavaró elemek blokkolása</b><small>A Brave „Cookie notice blocker” listái</small></div><input type="checkbox" data-k="annoyances"><span class="track"><span class="knob"></span></span></label>
+      </div>
+      <div class="card glass"><h3>Kivételek</h3><p class="hint">Ezeken az oldalakon a GlassShield ki van kapcsolva (a címsor melletti pajzzsal állítható).</p><div id="allowList" class="list"></div></div>
+    </section>
+
+    <!-- Adatvédelem -->
+    <section data-sec="privacy">
+      <header class="hero small"><h1>Adatvédelem</h1><p>Böngészési adatok törlése, oldalengedélyek.</p></header>
+      <div class="card glass">
+        <h3>Böngészési adatok törlése</h3>
+        <div class="checks">
+          <label><input type="checkbox" value="history" checked> Előzmények</label>
+          <label><input type="checkbox" value="cookies" checked> Sütik és webhelyadatok</label>
+          <label><input type="checkbox" value="cache" checked> Gyorsítótár (képek, fájlok)</label>
+          <label><input type="checkbox" value="downloads"> Letöltési lista</label>
+          <label><input type="checkbox" value="perms"> Oldalengedélyek</label>
+        </div>
+        <div class="row"><select id="clearSince"><option value="3600000">Az elmúlt egy óra</option><option value="86400000">Az elmúlt 24 óra</option><option value="604800000">Az elmúlt 7 nap</option><option value="0" selected>Mindig</option></select><button class="btn danger sm" id="clearBtn">Törlés</button></div>
+      </div>
+      <div class="card glass"><h3>Oldalengedélyek</h3><div id="permList" class="list"></div></div>
+    </section>
+
+    <!-- Teljesítmény -->
+    <section data-sec="speed">
+      <header class="hero small"><h1>Teljesítmény</h1><p>Gyors indulás, kevés memória, azonnali oldalbetöltés.</p></header>
+      <div class="card glass">
+        <label class="row switch"><div><b>Alvó lapok</b><small>A régóta nem használt lapok felszabadítják a memóriát és a processzort; kattintásra azonnal visszatérnek</small></div><input type="checkbox" data-k="sleepTabs"><span class="track"><span class="knob"></span></span></label>
+        <div class="row"><div><b>Elalvás ennyi idő után</b><small>Hang lejátszása közben a lap nem alszik el</small></div><select id="sleepMinutes"><option value="5">5 perc</option><option value="15">15 perc</option><option value="30">30 perc</option><option value="60">1 óra</option><option value="180">3 óra</option></select></div>
+        <label class="row switch"><div><b>Előre kapcsolódás</b><small>Gépelés közben a legvalószínűbb oldalhoz előre felépíti a kapcsolatot (DNS + TLS)</small></div><input type="checkbox" data-k="preconnect"><span class="track"><span class="knob"></span></span></label>
+      </div>
+      <p class="hint">Mindig bekapcsolva: GPU raszterizálás, QUIC/HTTP3, párhuzamos letöltés, back/forward gyorsítótár, lusta kép- és keretbetöltés, a háttérben lévő lapok lassítása, és indításkor csak az aktív lap töltődik be.</p>
+    </section>
+
+    <!-- YouTube és GlassHub -->
+    <section data-sec="hub">
+      <header class="hero small"><h1>YouTube és GlassHub</h1><p>A YouTube videók alatt megjelenő <b>Letöltés</b> gomb a GlassHub GlassDownload részének küldi a videót, ott töltődik le a választott formátumban.</p></header>
+      <div class="card glass">
+        <div class="row"><div><b>Alapértelmezett formátum</b><small>A jobb klikkes menü „Letöltés a GlassDownloaddal” pontja ezt használja</small></div><select id="ytQuality"><option value="best">Legjobb (akár 4K/8K)</option><option value="2160">4K (2160p)</option><option value="1440">2K (1440p)</option><option value="1080">Full HD (1080p)</option><option value="720">HD (720p)</option><option value="480">480p</option><option value="mp3">MP3 (csak hang)</option><option value="m4a">M4A (csak hang)</option><option value="wav">WAV (veszteségmentes hang)</option></select></div>
+        <div class="row"><div><b>GlassHub</b><small id="hubState">…</small></div><button class="btn ghost sm" id="hubGet">GlassHub letöltése</button></div>
+      </div>
+    </section>
+
+    <!-- Előzmények -->
+    <section data-sec="history">
+      <header class="hero small"><h1>Előzmények</h1></header>
+      <div class="toolrow"><input class="sbox" id="hq" placeholder="Keresés az előzményekben"><button class="btn ghost sm" id="hClear">Előzmények törlése</button></div>
+      <div id="hList" class="hlist"></div>
+      <button class="btn ghost sm more hidden" id="hMore">Továbbiak</button>
+    </section>
+
+    <!-- Könyvjelzők -->
+    <section data-sec="bookmarks">
+      <header class="hero small"><h1>Könyvjelzők</h1><p>Húzással rendezheted; a sorrend a könyvjelzősávon is így jelenik meg.</p></header>
+      <div class="toolrow"><input class="sbox" id="bq" placeholder="Keresés a könyvjelzőkben"></div>
+      <div id="bList" class="hlist"></div>
+    </section>
+
+    <!-- Letöltések -->
+    <section data-sec="downloads">
+      <header class="hero small"><h1>Letöltések</h1></header>
+      <div class="toolrow"><input class="sbox" id="dq" placeholder="Keresés a letöltésekben"><button class="btn ghost sm" id="dClear">Lista törlése</button></div>
+      <div id="dList" class="hlist"></div>
+    </section>
+
+    <!-- Bővítmények -->
+    <section data-sec="extensions">
+      <header class="hero small"><h1>Bővítmények</h1><p>Telepíts Chrome bővítményeket a Chrome Web Store-ból: nyisd meg az áruházat és kattints a „Hozzáadás a Chrome-hoz” gombra.</p></header>
+      <div class="toolrow"><a class="btn primary sm" href="https://chromewebstore.google.com/" target="_blank">Chrome Web Store megnyitása</a><button class="btn ghost sm" id="eUnpacked">Kicsomagolt bővítmény betöltése</button><button class="btn ghost sm" id="eUpdate">Frissítések keresése</button></div>
+      <div id="eList" class="elist"></div>
+    </section>
+
+    <!-- Névjegy -->
+    <section data-sec="about">
+      <header class="hero small"><h1>Névjegy</h1></header>
+      <div class="card glass about-card">
+        <div class="logo big-logo"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5Z"/></svg></div>
+        <div><h2>Glass<b class="grad-text">Browser</b> <span id="ver"></span></h2><p class="hint" id="eng"></p></div>
+      </div>
+      <div class="card glass">
+        <div class="row"><div><b>Frissítés</b><small id="updState">…</small></div><button class="btn primary sm" id="updBtn">Frissítés keresése</button></div>
+      </div>
+      <p class="hint">Chromium alapú, Brave-féle hirdetésblokkolóval (adblock-rust, MPL-2.0), Chrome bővítmény támogatással (electron-chrome-extensions, MIT).</p>
+    </section>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

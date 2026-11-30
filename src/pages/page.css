@@ -1,0 +1,8 @@
+/* Belső oldalak (glass://) közös stílusa */
+html, body { overflow: auto; }
+body { user-select: auto; min-height: 100%; }
+.page { position: relative; z-index: 10; }
+::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.13); border-radius: 9px; border: 2px solid transparent; background-clip: padding-box; }
+a { color: var(--a2); }
+.aurora .blob { animation-duration: 40s; }
+body.no-fx .blob { animation: none; }

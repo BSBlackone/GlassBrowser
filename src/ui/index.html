@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data: blob: crx:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>GlassBrowser</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="ui.css">
+</head>
+<body class="chrome-body">
+<div class="aurora" aria-hidden="true">
+  <span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="blob b4"></span>
+</div>
+<div class="noise" aria-hidden="true"></div>
+
+<div class="chrome" id="chrome">
+  <!-- fülsáv -->
+  <div class="strip" id="strip">
+    <div class="mac-space"></div>
+    <div class="brand-mini" title="GlassBrowser">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5Z"/></svg>
+    </div>
+    <div class="tabs-wrap" id="tabsWrap">
+      <div class="tabs-row" id="tabs"></div>
+      <button class="new-tab" id="newTab" title="Új lap (Ctrl+T)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    </div>
+    <div class="strip-fill"></div>
+    <div class="incog-badge" id="incogBadge" title="Inkognitó: az előzmények, sütik és letöltési lista nem mentődnek">
+      <svg viewBox="0 0 24 24"><path d="M3 11h18M5 11l2-6h10l2 6"/><circle cx="7.5" cy="16" r="3"/><circle cx="16.5" cy="16" r="3"/><path d="M10.5 16h3"/></svg><span>Inkognitó</span>
+    </div>
+    <div class="win-ctrl" id="winCtrl">
+      <button data-win="min" title="Kis méret"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+      <button data-win="max" title="Teljes méret"><svg viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" rx="1.5"/></svg></button>
+      <button data-win="close" class="close" title="Bezárás"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
+    </div>
+  </div>
+
+  <!-- eszköztár -->
+  <div class="toolbar" id="toolbar">
+    <button class="tb" id="back" title="Vissza (Alt+←)"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button class="tb" id="forward" title="Előre (Alt+→)"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+    <button class="tb" id="reload" title="Újratöltés (F5)">
+      <svg class="i-reload" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+      <svg class="i-stop" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+    <button class="tb" id="home" title="Kezdőlap (Alt+Home)"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1Z"/></svg></button>
+
+    <div class="omni" id="omni">
+      <div class="omni-glow"></div>
+      <button class="site" id="site" title="Webhely adatai">
+        <svg class="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+        <svg class="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19Z"/><path d="M12 10v4M12 17h.01"/></svg>
+        <svg class="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+        <svg class="i-glass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5Z"/></svg>
+      </button>
+      <input id="address" spellcheck="false" autocomplete="off" placeholder="Keress vagy írj be egy címet">
+      <span class="zoom-pill hidden" id="zoomPill" title="Nagyítás visszaállítása">100%</span>
+      <button class="tb sm yt hidden" id="ytBtn" title="Videó letöltése a GlassDownloaddal"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg><span>Letöltés</span></button>
+      <button class="tb sm" id="star" title="Könyvjelző (Ctrl+D)"><svg viewBox="0 0 24 24"><path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.6L12 16.7l-5.1 2.7 1-5.6-4.1-4 5.7-.8Z"/></svg></button>
+    </div>
+
+    <button class="tb shield" id="shield" title="GlassShield hirdetésblokkoló">
+      <svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.1 8.2 7.5 9.5 4.4-1.3 7.5-4.9 7.5-9.5V6Z"/><path class="tick" d="m8.8 12 2.2 2.2 4.4-4.4"/></svg>
+      <b id="shieldCount"></b>
+    </button>
+    <browser-action-list id="extActions" partition="persist:glass" alignment="bottom left"></browser-action-list>
+    <button class="tb" id="dlBtn" title="Letöltések (Ctrl+J)">
+      <svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19h14"/></svg>
+      <svg class="ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16"/></svg>
+    </button>
+    <button class="tb" id="menuBtn" title="Menü">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="12" cy="18.5" r="1.3"/></svg>
+      <i class="upd-dot hidden" id="updDot"></i>
+    </button>
+  </div>
+
+  <!-- könyvjelzősáv -->
+  <div class="bookmarks" id="bookmarks"></div>
+
+  <!-- keresés az oldalon -->
+  <div class="findbar hidden" id="findbar">
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+    <input id="findInput" spellcheck="false" placeholder="Keresés az oldalon">
+    <span id="findCount">0 / 0</span>
+    <button class="tb sm" id="findPrev" title="Előző (Shift+Enter)"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
+    <button class="tb sm" id="findNext" title="Következő (Enter)"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+    <button class="tb sm" id="findClose" title="Bezárás (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+</div>
+
+<script src="ui.js"></script>
+</body>
+</html>
