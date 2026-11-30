@@ -48,7 +48,7 @@ function init() {
       allow: [], // oldalak, ahol a blokkoló ki van kapcsolva
       bookmarksBar: true,
       sleepTabs: true, // a régóta nem használt fülek alvó állapotba kerülnek (memória)
-      sleepMinutes: 8,
+      sleepMinutes: 5,
       preconnect: true,
       smoothScroll: true,
       ytQuality: '1080',
@@ -76,10 +76,10 @@ function init() {
     session: new JsonStore('session', { windows: [] }),
     downloads: new JsonStore('downloads', []),
   };
-  // migráció: a régi 30 perces alapértelmezett alvás túl sok memóriát tartott életben –
-  // a kézzel nem állított (régi alap) értéket levisszük a takarékosabb 8 percre
+  // migráció: a korábbi, kézzel nem állított alvás-értékeket (régi 30, majd 8 perc) levisszük
+  // a takarékosabb 5 percre, hogy a tétlen fülek hamarabb felszabadítsák a memóriát
   const sd = stores.settings.data;
-  if (sd.sleepMinutes === 30) { sd.sleepMinutes = 8; stores.settings.save(); }
+  if (sd.sleepMinutes === 30 || sd.sleepMinutes === 8) { sd.sleepMinutes = 5; stores.settings.save(); }
   return stores;
 }
 function flushAll() { if (stores) for (const k in stores) stores[k].flush(); }

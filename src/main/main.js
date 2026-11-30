@@ -1051,21 +1051,24 @@ app.whenReady().then(() => {
   // alvó fülek: a régóta nem használt fülek felszabadítják a memóriát.
   // 1) idő alapján (sleepMinutes), 2) ha a memóriahasználat így is magas, a legrégebben
   //    használt háttérfüleket soron kívül is elaltatjuk (LRU), amíg a határ alá nem kerül.
-  const MEM_LIMIT_KB = 1_200_000; // ~1,2 GB összes folyamat – efölött agresszív takarítás
+  const MEM_LIMIT_KB = 900_000; // ~0,9 GB összes folyamat – efölött agresszív takarítás
   const sleepable = t => t !== t.bw.active && !t.sleeping && t.wc && !t.audible && !t.wc.isDevToolsOpened();
   const totalMemKB = () => { try { return app.getAppMetrics().reduce((s, m) => s + ((m.memory && m.memory.workingSetSize) || 0), 0); } catch { return 0; } };
-  setInterval(() => {
+  const sweep = () => {
     if (!S().sleepTabs) return;
     const lim = Date.now() - S().sleepMinutes * 60e3;
     for (const w of windows) for (const t of w.tabs) if (sleepable(t) && t.lastActive < lim) t.sleep();
-    // memóriahatár: ha így is magas a fogyasztás, a két legfrissebb háttérfülön kívül
-    // minden háttérfület elaltatunk (a lemérés az altatás után csak késéssel frissül, ezért
-    // nem fülenként mérünk, hanem a legfrissebbeket hagyjuk ébren)
+    // memóriahatár: ha így is magas a fogyasztás, a LEGFRISSEBB háttérfülön kívül minden
+    // háttérfület elaltatunk (a lemérés az altatás után csak késéssel frissül, ezért nem
+    // fülenként mérünk, hanem csak a legfrissebbet hagyjuk ébren)
     if (totalMemKB() > MEM_LIMIT_KB) {
       const cands = [];
       for (const w of windows) for (const t of w.tabs) if (sleepable(t)) cands.push(t);
       cands.sort((a, b) => b.lastActive - a.lastActive); // legfrissebb elöl
-      for (let i = 2; i < cands.length; i++) cands[i].sleep();
+      for (let i = 1; i < cands.length; i++) cands[i].sleep();
     }
-  }, 30e3);
+  };
+  setInterval(sweep, 20e3);
+  // amikor az ablak fókuszt veszt, kis idő után takarítunk (háttérben kevesebb RAM)
+  app.on('browser-window-blur', () => setTimeout(sweep, 5e3));
 });
