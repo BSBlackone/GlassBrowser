@@ -17,8 +17,9 @@ sw('enable-quic');
 sw('enable-smooth-scrolling');
 sw('enable-features', 'ParallelDownloading,BackForwardCache,CanvasOopRasterization,PlatformHEVCDecoderSupport,ThrottleDisplayNoneAndVisibilityHiddenCrossOriginIframes,WebAssemblyLazyCompilation,LazyFrameLoading,LazyImageLoading');
 sw('disable-features', 'HardwareMediaKeyHandling,MediaSessionService');
-// memóriatakarékosság: az azonos oldalhoz tartozó lapok osztozzanak egy renderelő folyamaton
-sw('process-per-site');
+// MEGJEGYZÉS: a --process-per-site kapcsoló (1.1.19) a WebContentsView-knél fehér/üres lapot
+// okozott újranyitáskor (csak frissítésre töltött be), ezért eltávolítva. A memóriát a tétlen
+// fülek altatása szabadítja fel, ami ennél sokkal nagyobb megtakarítás és nem érinti a renderelést.
 sw('autoplay-policy', 'document-user-activation-required');
 app.setAppUserModelId('app.glassbrowser');
 
