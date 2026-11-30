@@ -33,19 +33,11 @@ const YT_SCRIPT = `(function(){
   // válaszokat NEM olvassuk/elemezzük, hogy ne lassítsuk a betöltést
   function isPlayer(u){ return typeof u === 'string' && u.indexOf('/youtubei/v1/player') >= 0; }
 
-  // 0) a CPU-igényes AV1 kodek kikapcsolása, hogy a YouTube a hardveresen gyorsított
-  //    VP9/H.264 kodeket adja – így a videó nem akadozik (pl. nagyításkor/kicsinyítéskor)
-  try {
-    var MS = window.MediaSource;
-    if (MS && MS.isTypeSupported) {
-      var _its = MS.isTypeSupported.bind(MS);
-      MS.isTypeSupported = function(t){ return (typeof t === 'string' && /av01|av1/i.test(t)) ? false : _its(t); };
-    }
-    if (window.HTMLMediaElement && HTMLMediaElement.prototype.canPlayType) {
-      var _cpt = HTMLMediaElement.prototype.canPlayType;
-      HTMLMediaElement.prototype.canPlayType = function(t){ return (typeof t === 'string' && /av01|av1/i.test(t)) ? '' : _cpt.apply(this, arguments); };
-    }
-  } catch(e){}
+  // 0) MEGJEGYZÉS: korábban itt kikapcsoltuk az AV1 kodeket (MediaSource.isTypeSupported /
+  //    canPlayType), hogy a YouTube a hardveresen gyorsított VP9/H.264-et adja. EZT KIVETTÜK:
+  //    bizonyos gépeken emiatt EGYÁLTALÁN NEM indult el a videó (fekete lejátszó a legelejétől,
+  //    minden videónál), mert a lejátszó nem talált lejátszható formátumot. A kodekválasztást a
+  //    Chromiumra bízzuk (van HW AV1/VP9 dekódolás); a stabilitás fontosabb, mint a nagyítás-simaság.
 
   // 1) a reklám kiszűrése a lejátszó válaszából – CSAK ha STRIP igaz (lásd fent)
   if (STRIP) {
