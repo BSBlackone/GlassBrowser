@@ -9,6 +9,18 @@ if (location.protocol === 'glass:') {
   });
 }
 
+/* ---------- Google bejelentkezés: a lap Firefoxként jelentkezik (lásd main.js loginUA), legyen ez következetes ---------- */
+if (location.hostname === 'accounts.google.com') {
+  try {
+    contextBridge.executeInMainWorld({
+      func: () => {
+        try { Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => undefined, configurable: true }); } catch {}
+        try { delete window.chrome; } catch {}
+      },
+    });
+  } catch {}
+}
+
 /* ---------- YouTube: GlassHub letöltés gomb ---------- */
 if (/(^|\.)youtube\.com$/.test(location.hostname) && window.top === window) {
   const ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>';

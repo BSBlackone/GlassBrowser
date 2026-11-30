@@ -67,6 +67,37 @@ function openUrlsFromArgv(argv) {
 }
 
 /* ---------- munkamenet (oldalak) ---------- */
+
+/* ---------- Google bejelentkezés ----------
+   A Google a beágyazott (Electron alapú) böngészőket „nem biztonságosnak” jelöli és letiltja a bejelentkezést.
+   Az accounts.google.com oldalon ezért a Firefox azonosítóját küldjük (fejlécben és a navigator.userAgent-ben is),
+   a Chromium Client Hints fejlécek nélkül – így a Google a szokásos, működő bejelentkezést adja. */
+const GOOGLE_LOGIN = /^https:\/\/accounts\.google\.com(?:[/:?#]|$)/i;
+function firefoxUA() {
+  // a Firefox 4 hetente ad ki új verziót (135: 2025-02-04) – ehhez igazodunk, hogy ne tűnjön elavultnak
+  const v = 135 + Math.max(0, Math.floor((Date.now() - Date.UTC(2025, 1, 4)) / (28 * 864e5)));
+  const os = process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64' : process.platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10.15' : 'X11; Linux x86_64';
+  return `Mozilla/5.0 (${os}; rv:${v}.0) Gecko/20100101 Firefox/${v}.0`;
+}
+function loginHeaders(ses) {
+  ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*'] }, (d, cb) => {
+    const h = d.requestHeaders;
+    for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];
+    h['User-Agent'] = firefoxUA();
+    cb({ requestHeaders: h });
+  });
+}
+// a lap saját azonosítója (navigator.userAgent) is váltson a bejelentkezési oldalon, majd vissza
+function loginUA(wc) {
+  const fix = (url, main) => {
+    if (main === false || wc.isDestroyed()) return;
+    const want = GOOGLE_LOGIN.test(url || '') ? firefoxUA() : cleanUA(wc.session.getUserAgent());
+    if (wc.getUserAgent() !== want) wc.setUserAgent(want);
+  };
+  wc.on('did-start-navigation', (e, url, inPage, main) => { if (!inPage) fix(e && e.url || url, e && e.isMainFrame !== undefined ? e.isMainFrame : main); });
+  wc.on('did-redirect-navigation', (e, url, inPage, main) => fix(e && e.url || url, e && e.isMainFrame !== undefined ? e.isMainFrame : main));
+  const u = wc.getURL(); if (u) fix(u, true);
+}
 const sessions = new Map();
 function sessionFor(incognito) {
   if (!incognito) return setupSession(session.fromPartition(PART), false);
@@ -78,6 +109,7 @@ function setupSession(ses, incognito) {
   ses.setUserAgent(cleanUA(ses.getUserAgent()));
   ses.setSpellCheckerEnabled(false);
   adblock.enable(ses);
+  loginHeaders(ses);
   // belső oldalak: glass://newtab, glass://settings …
   ses.protocol.handle('glass', req => glassProtocol(req));
   ses.on('will-download', (e, item, wc) => onDownload(item, wc, incognito));
@@ -400,6 +432,7 @@ function setupWebContents(wc, tab, bwHint) {
   }
   // weboldal nem navigálhat belső (glass://) oldalra
   wc.on('will-navigate', (e, url) => { if (/^glass:/i.test(url) && !/^glass:/i.test(wc.getURL())) e.preventDefault(); });
+  loginUA(wc);
   wc.on('did-navigate', () => pwNavigated(wc));
   wc.on('did-navigate-in-page', (_, __, main) => { if (main) pwNavigated(wc); });
   wc.setWindowOpenHandler(({ url, disposition, features }) => {
@@ -416,6 +449,7 @@ function setupWebContents(wc, tab, bwHint) {
   });
   wc.on('did-create-window', (win) => {
     win.setMenu(null);
+    loginUA(win.webContents);
     win.webContents.setWindowOpenHandler(({ url }) => { const bw = lastWin(); if (bw) bw.newTab({ url }); return { action: 'deny' }; });
   });
   wc.on('context-menu', (_, p) => { const { bw, tab: t } = fromWebContents(wc); if (bw) contextMenu(wc, t, bw, p); });
