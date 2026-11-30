@@ -24,7 +24,23 @@ const YT_SCRIPT = `(function(){
     if (t.indexOf('adPlacements') < 0 && t.indexOf('playerAds') < 0 && t.indexOf('adSlots') < 0) return t;
     try { return JSON.stringify(clean(JSON.parse(t), 0)); } catch(e){ return t; }
   }
-  function isPlayer(u){ return typeof u === 'string' && /\\/youtubei\\/v1\\/(player|next|reel_item_watch|get_watch|browse)/.test(u); }
+  // csak a lejátszó-végpontot fogjuk el (ott vannak a videóhirdetések) – a nagy feed/next
+  // válaszokat NEM olvassuk/elemezzük, hogy ne lassítsuk a betöltést
+  function isPlayer(u){ return typeof u === 'string' && u.indexOf('/youtubei/v1/player') >= 0; }
+
+  // 0) a CPU-igényes AV1 kodek kikapcsolása, hogy a YouTube a hardveresen gyorsított
+  //    VP9/H.264 kodeket adja – így a videó nem akadozik (pl. nagyításkor/kicsinyítéskor)
+  try {
+    var MS = window.MediaSource;
+    if (MS && MS.isTypeSupported) {
+      var _its = MS.isTypeSupported.bind(MS);
+      MS.isTypeSupported = function(t){ return (typeof t === 'string' && /av01|av1/i.test(t)) ? false : _its(t); };
+    }
+    if (window.HTMLMediaElement && HTMLMediaElement.prototype.canPlayType) {
+      var _cpt = HTMLMediaElement.prototype.canPlayType;
+      HTMLMediaElement.prototype.canPlayType = function(t){ return (typeof t === 'string' && /av01|av1/i.test(t)) ? '' : _cpt.apply(this, arguments); };
+    }
+  } catch(e){}
 
   // 1a) a kezdeti, HTML-be ágyazott lejátszó-adat
   try {
