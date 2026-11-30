@@ -262,16 +262,22 @@ async function startPwExport() {
 }
 $('#iRes').addEventListener('click', e => { if (e.target.closest('[data-a=pwexp]')) startPwExport(); });
 $('#iRes').addEventListener('click', e => { if (e.target.closest('[data-a=cookiecdp]')) startCookieCdp(); });
+let cookieRun = 0;
 async function startCookieCdp() {
   const id = $('#iBrowser').value, name = BRN(id);
+  const run = ++cookieRun;
   const box = $('#iCookie'); box.classList.remove('hidden');
   box.innerHTML = `<h3>Bejelentkezesek athozasa &ndash; ${esc(name)}</h3>
-    <p class="note">A GlassBrowser a(z) ${esc(name)} sajat, biztonsagos feluleten olvassa ki a bejelentkezeseidet (a bongeszo maga fejti vissza oket). A futo ${esc(name)} ablakaidhoz nem nyul. Ez eltarthat par masodpercig.</p>
-    <div class="row"><div><small id="iCookState"><span class="spin"></span> Folyamatban...</small></div><button class="btn ghost sm" id="iCookCancel">Bezaras</button></div>`;
-  $('#iCookCancel').onclick = () => box.classList.add('hidden');
+    <p class="note">A GlassBrowser a(z) ${esc(name)} sajat, biztonsagos feluleten olvassa ki a bejelentkezeseidet &ndash; a bongeszo maga fejti vissza oket, semmihez nem nyulunk erovel. A legbiztosabb, ha a(z) ${esc(name)} be van zarva (a tálcan is). Ez par masodperc, de akar fel perc is lehet.</p>
+    <div class="row"><div><small id="iCookState"><span class="spin"></span> Inditas...</small></div><button class="btn ghost sm" id="iCookCancel">Megse</button></div>`;
+  $('#iCookCancel').onclick = () => { cookieRun++; box.classList.add('hidden'); };
   box.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  const r = await G('importCookiesCdp', { browser: id, profile: $('#iProfile').value });
-  if (!r.ok) { const st = $('#iCookState'); if (st) st.innerHTML = `<span class="bad">Nem sikerult: ${esc(r.error)}. Zard be a(z) ${esc(name)} bongeszot, es probald ujra.</span>`; }
+  let r;
+  try { r = await G('importCookiesCdp', { browser: id, profile: $('#iProfile').value }); }
+  catch (e) { r = { ok: false, error: String(e && e.message || e) }; }
+  if (run !== cookieRun) return; // kozben bezarta / ujrainditotta
+  const st = $('#iCookState');
+  if (st && !r.ok) st.innerHTML = `<span class="bad">Nem sikerult: ${esc(r.error)}</span><br><span class="note">Tipp: zard be teljesen a(z) ${esc(name)} bongeszot (a tálca ertesitesi teruleten is), majd nyomd meg ujra. Ha igy sem megy, az erintett oldalakon lepj be egyszer kezzel &ndash; a jelszot a GlassBrowser kitolti.</span>`;
 }
 glass.on('cookie-cdp', m => {
   const st = $('#iCookState'); if (!st) return;
