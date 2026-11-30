@@ -10,6 +10,11 @@
 // FONTOS: ez a fv. a lap FŐ világában fut, string formában injektáljuk. Legyen önállóan futtatható.
 const YT_SCRIPT = `(function(){
   if (window.__gbYtAd) return; window.__gbYtAd = true;
+  // STRIP: ha true, kiszűrjük a reklámot a lejátszó válaszából (nulla reklám) – DE ezt a YouTube
+  // észleli, és „reklámblokkolót használsz" üzenettel + fekete képpel + playlist-skippel bünteti,
+  // amit innen (élő teszt nélkül) nem lehet megbízhatóan megkerülni. Ezért STABIL módban false:
+  // nem nyúlunk a válaszhoz (nincs észlelés, megy a videó), a reklámot némítjuk + átugorjuk.
+  var STRIP = false;
   var AD_KEYS = ['adPlacements','playerAds','adSlots','adBreakHeartbeatParams','adBreakServiceEndpoint','importantForAds'];
   function clean(o, depth){
     if (!o || typeof o !== 'object' || depth > 6) return o;
@@ -42,6 +47,8 @@ const YT_SCRIPT = `(function(){
     }
   } catch(e){}
 
+  // 1) a reklám kiszűrése a lejátszó válaszából – CSAK ha STRIP igaz (lásd fent)
+  if (STRIP) {
   // 1a) a kezdeti, HTML-be ágyazott lejátszó-adat
   try {
     ['ytInitialPlayerResponse','ytInitialData'].forEach(function(prop){
@@ -94,6 +101,7 @@ const YT_SCRIPT = `(function(){
       return oOpen.apply(this, arguments);
     };
   } catch(e){}
+  } // STRIP vége
 
   // 2) a mégis elinduló hirdetések kezelése – KIZÁRÓLAG a YouTube saját „Reklám átugrása"
   //    gombjának megnyomásával. SOHA nem állítjuk a videó idejét/sebességét, mert az – ha a
@@ -103,6 +111,17 @@ const YT_SCRIPT = `(function(){
     try {
       var b = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button.ytp-ad-skip-button-modern');
       if (b) b.click();
+      // stabil mód: a reklámot NEM ugratjuk a végére (az törést okozott), csak lenémítjuk,
+      // amíg tart – a YouTube saját ad-showing/ad-interrupting osztálya alapján (megbízható)
+      var player = document.querySelector('#movie_player, .html5-video-player');
+      if (player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))) {
+        var v = player.querySelector('video.html5-main-video') || player.querySelector('video');
+        if (v && !v.muted) { try { v.muted = true; v.__gbAdMuted = true; } catch(e){} }
+      } else if (player) {
+        // reklám vége: ha mi némítottuk, visszakapcsoljuk a hangot
+        var v2 = player.querySelector('video.html5-main-video') || player.querySelector('video');
+        if (v2 && v2.__gbAdMuted) { try { v2.muted = false; v2.__gbAdMuted = false; } catch(e){} }
+      }
     } catch(e){}
   }
 
