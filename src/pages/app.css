@@ -84,4 +84,5 @@ input[type=checkbox] { accent-color: var(--a1); width: 16px; height: 16px; }
 .hint a { color: var(--muted); }
 #iRes .li { align-items: flex-start; }
 #iRes .li span { flex: 0 0 190px; font-weight: 600; }
-#iRes .li small { flex: 1; text-align: right; line-height: 1.5; }
+#iRes .li small { flex: 1; min-width: 0; text-align: right; line-height: 1.5; white-space: normal; overflow: visible; }
+#iRes .li small span { display: inline; flex: none; white-space: normal; overflow: visible; font-weight: inherit; }
