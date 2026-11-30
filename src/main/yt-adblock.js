@@ -1,0 +1,108 @@
+// Célzott YouTube-hirdetésblokkoló scriptlet. A Brave motorja a YouTube videóhirdetéseket a
+// böngészőbe épített úton kezeli, ami ezen a könyvtáron (adblock-rust + a nyilvános resources.json,
+// amiben nincsenek a szükséges scriptletek) keresztül nem érhető el. Ezért a YouTube oldalakon egy
+// saját, kicsi scriptet futtatunk a lap saját kódja ELŐTT (fő világ), ami:
+//  1) kiszedi a hirdetéseket a lejátszó válaszaiból (beágyazott kezdeti adat + fetch + XHR),
+//  2) a mégis elinduló hirdetéseket azonnal átugorja / végigpörgeti,
+//  3) elrejti a hirdetés-sávokat.
+'use strict';
+
+// FONTOS: ez a fv. a lap FŐ világában fut, string formában injektáljuk. Legyen önállóan futtatható.
+const YT_SCRIPT = `(function(){
+  if (window.__gbYtAd) return; window.__gbYtAd = true;
+  var AD_KEYS = ['adPlacements','playerAds','adSlots','adBreakHeartbeatParams'];
+  function clean(o, depth){
+    if (!o || typeof o !== 'object' || depth > 6) return o;
+    if (Array.isArray(o)) { for (var i=0;i<o.length;i++) clean(o[i], depth+1); return o; }
+    for (var k=0;k<AD_KEYS.length;k++) if (AD_KEYS[k] in o) { try { delete o[AD_KEYS[k]]; } catch(e){} }
+    if (o.playerResponse) clean(o.playerResponse, depth+1);
+    if (o.playerConfig) clean(o.playerConfig, depth+1);
+    return o;
+  }
+  function cleanText(t){
+    if (typeof t !== 'string') return t;
+    if (t.indexOf('adPlacements') < 0 && t.indexOf('playerAds') < 0 && t.indexOf('adSlots') < 0) return t;
+    try { return JSON.stringify(clean(JSON.parse(t), 0)); } catch(e){ return t; }
+  }
+  function isPlayer(u){ return typeof u === 'string' && /\\/youtubei\\/v1\\/(player|next|reel_item_watch|get_watch|browse)/.test(u); }
+
+  // 1a) a kezdeti, HTML-be ágyazott lejátszó-adat
+  try {
+    ['ytInitialPlayerResponse','ytInitialData'].forEach(function(prop){
+      var val;
+      Object.defineProperty(window, prop, {
+        configurable: true,
+        get: function(){ return val; },
+        set: function(v){ val = clean(v, 0); }
+      });
+    });
+  } catch(e){}
+
+  // 1b) fetch
+  try {
+    var of = window.fetch;
+    if (of) window.fetch = function(input, init){
+      var p = of.apply(this, arguments);
+      var u = (typeof input === 'string') ? input : (input && input.url) || '';
+      if (!isPlayer(u)) return p;
+      return p.then(function(res){
+        try {
+          return res.clone().text().then(function(t){
+            var c = cleanText(t);
+            if (c === t) return res;
+            return new Response(c, { status: res.status, statusText: res.statusText, headers: res.headers });
+          }).catch(function(){ return res; });
+        } catch(e){ return res; }
+      });
+    };
+  } catch(e){}
+
+  // 1c) XHR
+  try {
+    var XP = XMLHttpRequest.prototype, oOpen = XP.open;
+    XP.open = function(method, url){
+      try { this.__gbUrl = url; } catch(e){}
+      if (isPlayer(url)) {
+        this.addEventListener('readystatechange', function(){
+          if (this.readyState === 4) {
+            try {
+              var t = this.responseText, c = cleanText(t);
+              if (c !== t) {
+                Object.defineProperty(this, 'responseText', { configurable:true, get:function(){ return c; } });
+                Object.defineProperty(this, 'response', { configurable:true, get:function(){ return c; } });
+              }
+            } catch(e){}
+          }
+        });
+      }
+      return oOpen.apply(this, arguments);
+    };
+  } catch(e){}
+
+  // 2) a mégis elinduló hirdetések átugrása / végigpörgetése + 3) sávok elrejtése
+  function act(){
+    try {
+      var b = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button.ytp-ad-skip-button-modern');
+      if (b) b.click();
+      var showing = document.querySelector('.ad-showing, .ad-interrupting, .ytp-ad-player-overlay');
+      if (showing) {
+        var v = document.querySelector('video.html5-main-video, video');
+        if (v) { try { if (v.duration && isFinite(v.duration)) v.currentTime = v.duration; } catch(e){} try { v.playbackRate = 16; v.muted = true; } catch(e){} }
+      }
+    } catch(e){}
+  }
+  setInterval(act, 250);
+  document.addEventListener('DOMContentLoaded', act);
+
+  // elrejtő CSS a hirdetés-overlayekre (a lejátszó belső hirdetéseit a fenti kezeli)
+  try {
+    var css = '.ytp-ad-overlay-container,.ytp-ad-overlay-slot,.ytp-ad-progress-list,#masthead-ad,ytd-promoted-sparkles-web-renderer,ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-banner-promo-renderer,ytd-statement-banner-renderer,ytd-display-ad-renderer,.ytd-companion-slot-renderer{display:none!important}';
+    var s = document.createElement('style'); s.textContent = css;
+    (document.head || document.documentElement).appendChild(s);
+  } catch(e){}
+})();`;
+
+const YT_HOSTS = /(^|\.)(youtube\.com|youtube-nocookie\.com|youtubekids\.com)$/i;
+function isYouTube(h) { return YT_HOSTS.test(h || ''); }
+
+module.exports = { YT_SCRIPT, isYouTube };

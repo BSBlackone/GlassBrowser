@@ -7,6 +7,7 @@ const { app, ipcMain, net, webContents } = require('electron');
 const { Engine, FilterSet } = require('adblock-rs');
 const store = require('./store');
 const { build } = require('./engine-build');
+const { YT_SCRIPT, isYouTube } = require('./yt-adblock');
 
 let engine = null;
 let kind = null;
@@ -15,7 +16,20 @@ const counts = new Map(); // webContentsId -> { n, hosts }
 let onCount = () => {};
 const resDir = () => app.isPackaged ? path.join(process.resourcesPath, 'adblock') : path.join(__dirname, '..', '..', 'resources', 'adblock');
 const cacheFile = k => path.join(app.getPath('userData'), `adblock-${k}.dat`);
+const resCacheFile = () => path.join(app.getPath('userData'), 'adblock-resources.json');
 const S = () => store.get().settings.data;
+
+// A scriptletek könyvtára (uBO/Brave resources.json). FONTOS: az Engine.serialize() NEM menti
+// a resources-t, így deserialize után ÚJRA be kell tölteni – különben a scriptletek (pl. a
+// YouTube-hirdetéseket semlegesítő +js(...) szabályok) nem futnak le.
+let resCache;
+function loadResources() {
+  if (resCache !== undefined) return resCache;
+  for (const f of [resCacheFile(), path.join(resDir(), 'resources.json')]) {
+    try { resCache = JSON.parse(fs.readFileSync(f, 'utf8')); return resCache; } catch {}
+  }
+  resCache = null; return resCache;
+}
 
 function host(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } }
 function allowed(h) { if (!h) return false; return S().allow.some(d => h === d || h.endsWith('.' + d)); }
@@ -27,6 +41,8 @@ function load(k) {
       const buf = fs.readFileSync(f);
       const e = new Engine(new FilterSet(false));
       e.deserialize(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
+      const res = loadResources();
+      if (res) try { e.useResources(res); } catch {}
       return e;
     } catch {}
   }
@@ -49,6 +65,8 @@ async function refresh(force) {
   try {
     const r = await build(u => net.fetch(u), { cookies: k === 'full' });
     fs.writeFileSync(f, r.data);
+    // a frissített scriptlet-könyvtárat is elmentjük, hogy újraindítás után is meglegyen
+    if (r.resources) { try { fs.writeFileSync(resCacheFile(), r.resources); resCache = JSON.parse(r.resources); } catch {} }
     if (useKind() === k) { engine = r.engine; kind = k; }
   } catch (err) { console.warn('szűrőlista frissítés:', err.message); }
   refreshing = false;
@@ -89,11 +107,17 @@ function setupIpc() {
     // a returnValue csak egyszer állítható (az azonnal válaszol)
     let out = null;
     try {
-      const e = S().adblock && S().cosmetic && ensureEngine();
       const top = ev.sender && !ev.sender.isDestroyed() ? ev.sender.getURL() : url;
-      if (e && /^https?:/.test(url) && !allowed(host(top)) && !allowed(host(url))) {
+      const on = S().adblock && /^https?:/.test(url) && !allowed(host(top)) && !allowed(host(url));
+      const e = on && S().cosmetic && ensureEngine();
+      if (e) {
         const r = e.urlCosmeticResources(url);
         out = { hide: r.hide_selectors || [], script: r.injected_script || '', exceptions: r.exceptions || [], generichide: !!r.generichide, procedural: (r.procedural_actions || []).slice(0, 300) };
+      }
+      // célzott YouTube-hirdetésblokkoló (a motor ezt nem tudja, lásd yt-adblock.js)
+      if (on && isYouTube(host(url))) {
+        if (!out) out = { hide: [], script: '', exceptions: [], generichide: false, procedural: [] };
+        out.script = YT_SCRIPT + '\n' + (out.script || '');
       }
     } catch {}
     ev.returnValue = out;
