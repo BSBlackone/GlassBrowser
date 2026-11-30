@@ -764,7 +764,7 @@ const pageApi = {
       // diagnosztika fájlba, hogy a 0-s eseteket be lehessen határolni (a felhasználó el tudja küldeni)
       try {
         const line = `[${new Date().toISOString()}] ${target.name} profil=${target.profile} root=${target.root}\n` +
-          `  staged: ${JSON.stringify(diag.staged)} cookieDbBytes=${diag.cookieDbBytes}\n` +
+          `  valódi profil=${diag.usedRealProfile} cookieDbBytes=${diag.cookieDbBytes}\n` +
           `  CDP raw=${diag.raw} emptyValue=${diag.emptyValue} | beállítva=${r.count} olvasva=${r.found} hibás=${r.failed}\n`;
         fs.appendFileSync(path.join(app.getPath('userData'), 'cookie-import.log'), line);
       } catch {}

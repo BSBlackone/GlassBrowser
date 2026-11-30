@@ -5,7 +5,6 @@
 // külön hibakereső porton indítjuk – így a felhasználó futó böngészőjéhez nem nyúlunk.
 'use strict';
 const fs = require('fs');
-const os = require('os');
 const net = require('net');
 const path = require('path');
 const http = require('http');
@@ -13,22 +12,6 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-
-// a profilból csak a sütikhez kellő fájlokat másoljuk (a teljes profil túl nagy lenne)
-function stageProfile(root, profile) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gb-cdp-'));
-  const staged = [];
-  const cp = (rel) => {
-    const src = path.join(root, rel);
-    try { const st = fs.statSync(src); const dst = path.join(tmp, rel); fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(src, dst); staged.push({ rel, size: st.size }); } catch {}
-  };
-  cp('Local State');
-  fs.mkdirSync(path.join(tmp, profile), { recursive: true });
-  // a süti-adatbázis mellé a SQLite WAL/journal fájlokat is (különben a legfrissebb sütik kimaradhatnak)
-  for (const base of ['Cookies', 'Network/Cookies']) for (const suf of ['', '-wal', '-shm', '-journal']) cp(path.join(profile, base + suf));
-  for (const f of ['Preferences', 'Secure Preferences']) cp(path.join(profile, f));
-  return { tmp, staged };
-}
 
 function waitForPort(userDir, timeoutMs) {
   const f = path.join(userDir, 'DevToolsActivePort');
@@ -59,10 +42,8 @@ function httpJson(url, timeoutMs = 4000) {
 }
 
 // Minimális CDP-WebSocket kliens tiszta Node TCP-socketen (nincs renderer, nincs proxy).
-// Csak egy kérést (Storage.getCookies) küld, és a válaszát adja vissza.
-// FONTOS: Storage.getCookies kell, NEM Network.getAllCookies – az utóbbi navigáció nélkül
-// nem tölti be a lemezen tárolt sütiket, ezért üres listát adna vissza a friss profilból.
-function getCookiesOverWs(wsUrl, timeoutMs = 15000) {
+// Egy kérést küld, és a válasz result mezőjét adja vissza.
+function cdpCall(wsUrl, method, params, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
     let done = false;
     const finish = (err, val) => { if (done) return; done = true; try { sock.destroy(); } catch {} ; clearTimeout(timer); err ? reject(err) : resolve(val); };
@@ -131,11 +112,7 @@ function getCookiesOverWs(wsUrl, timeoutMs = 15000) {
           msgParts.length = 0;
           try {
             const m = JSON.parse(full);
-            if (m.id === 1) {
-              const c = (m.result && m.result.cookies) || [];
-              finish(null, c);
-              return;
-            }
+            if (m.id === 1) { finish(null, m.result || {}); return; }
           } catch {}
         }
       }
@@ -150,7 +127,7 @@ function getCookiesOverWs(wsUrl, timeoutMs = 15000) {
         if (!/HTTP\/1\.1 101/i.test(head)) { finish(new Error('a böngésző nem fogadta a kapcsolatot')); return; }
         handshook = true;
         buf = buf.slice(sep + 4);
-        sendText(JSON.stringify({ id: 1, method: 'Storage.getCookies' }));
+        sendText(JSON.stringify({ id: 1, method, params: params || {} }));
         tryParseFrames();
         return;
       }
@@ -159,6 +136,16 @@ function getCookiesOverWs(wsUrl, timeoutMs = 15000) {
     });
   });
 }
+
+// FONTOS: Storage.getCookies kell, NEM Network.getAllCookies – az utóbbi navigáció nélkül
+// nem tölti be a lemezen tárolt sütiket. A valódi profilból indítva a böngésző maga fejti
+// vissza az app-bound (v20) sütiket is (ez másolt profilból nem működik).
+async function getCookiesOverWs(wsUrl, timeoutMs = 15000) {
+  const r = await cdpCall(wsUrl, 'Storage.getCookies', {}, timeoutMs);
+  return (r && r.cookies) || [];
+}
+// a böngésző rendezett leállítása, hogy a profil zárolása tisztán feloldódjon
+function closeBrowser(wsUrl) { return cdpCall(wsUrl, 'Browser.close', {}, 4000).catch(() => {}); }
 
 // a CDP süti → az importer/main cookies() által várt alak
 function mapCookie(c) {
@@ -171,17 +158,24 @@ function mapCookie(c) {
   };
 }
 
-// a tényleges lépések (indítás → port → sütik), külön időkorlátokkal
+// a tényleges lépések (indítás → port → sütik), külön időkorlátokkal.
+// FONTOS: a böngészőt a VALÓDI felhasználói profiljával indítjuk (nem másolattal), mert az
+// app-bound (v20) titkosítású sütiket a böngésző csak a saját, eredeti profil-környezetében
+// tudja visszafejteni – másolt profilból 0 sütit ad vissza. A felhasználó Brave-je eközben
+// legyen bezárva; ha fut, a böngésző azonnal kilép (ezt lekezeljük), és nem nyúlunk hozzá.
 async function readCookiesInner(target, log, diag) {
   const { exe, root, profile } = target;
-  const { tmp: userDir, staged } = stageProfile(root, profile);
-  diag.staged = staged;
-  diag.cookieDbBytes = staged.filter(s => /Cookies$/.test(s.rel)).reduce((a, s) => a + s.size, 0);
-  let child = null;
+  diag.usedRealProfile = true;
+  for (const rel of [path.join(profile, 'Network', 'Cookies'), path.join(profile, 'Cookies')]) {
+    try { diag.cookieDbBytes += fs.statSync(path.join(root, rel)).size; } catch {}
+  }
+  // a régi hibakereső-port fájlt töröljük, nehogy elavult portot olvassunk
+  try { fs.rmSync(path.join(root, 'DevToolsActivePort'), { force: true }); } catch {}
+  let child = null, wsUrl = null;
   try {
     log('A böngésző indítása biztonságos módban…');
     child = spawn(exe, [
-      '--headless=new', `--user-data-dir=${userDir}`, `--profile-directory=${profile}`,
+      '--headless=new', `--user-data-dir=${root}`, `--profile-directory=${profile}`,
       '--remote-debugging-port=0', '--remote-allow-origins=*',
       '--no-first-run', '--no-default-browser-check', '--disable-extensions',
       '--disable-sync', '--disable-background-networking', '--disable-gpu', '--mute-audio',
@@ -192,27 +186,29 @@ async function readCookiesInner(target, log, diag) {
     child.on('exit', () => { exited = true; });
     // a port-fájlra várunk; közben ha a böngésző rögtön kilép, az azt jelenti, hogy már fut (profil zárolva)
     const portInfo = await Promise.race([
-      waitForPort(userDir, 25000),
+      waitForPort(root, 25000),
       (async () => { for (let i = 0; i < 125 && !exited; i++) await sleep(200); if (exited) throw new Error('A böngésző nem indult el külön. Zárd be teljesen (a tálcán is), majd próbáld újra.'); throw new Error('időtúllépés'); })(),
     ]);
     log('Sütik kiolvasása…');
     let ver, lastErr; for (let i = 0; i < 15; i++) { try { ver = await httpJson(`http://127.0.0.1:${portInfo.port}/json/version`); break; } catch (e) { lastErr = e.message; await sleep(300); } }
     if (!ver || !ver.webSocketDebuggerUrl) throw new Error('a böngésző nem válaszol' + (lastErr ? ' (' + lastErr + ')' : ''));
-    const cookies = await getCookiesOverWs(ver.webSocketDebuggerUrl);
+    wsUrl = ver.webSocketDebuggerUrl;
+    const cookies = await getCookiesOverWs(wsUrl);
     diag.raw = cookies.length;
     diag.emptyValue = cookies.filter(c => !c.value).length;
     return cookies.map(mapCookie).filter(c => c.host && c.name);
   } finally {
-    try { child && child.kill(); } catch {}
-    await sleep(400);
-    try { fs.rmSync(userDir, { recursive: true, force: true }); } catch {}
+    // rendezett leállítás, hogy a profil zárolása tisztán feloldódjon; a VALÓDI profilt NEM töröljük
+    if (wsUrl) await closeBrowser(wsUrl);
+    await sleep(500);
+    try { child && !child.killed && child.kill(); } catch {}
   }
 }
 
 // fő belépési pont: az egészre egy végső időkorlát, hogy semmiképp ne pörögjön örökké.
 // Visszatér: { cookies, diag } – a diag diagnosztikát ad (hány süti a lemezen / a CDP-ből), hogy a 0-s esetet be lehessen határolni.
 async function readCookies(target, log = () => {}) {
-  const diag = { staged: [], cookieDbBytes: 0, raw: 0, emptyValue: 0 };
+  const diag = { usedRealProfile: false, cookieDbBytes: 0, raw: 0, emptyValue: 0 };
   let timer;
   const guard = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('Túl sokáig tartott. Zárd be a böngészőt (a tálcán is), majd próbáld újra, vagy használd a kézi belépést az érintett oldalakon.')), 70000); });
   try { const cookies = await Promise.race([readCookiesInner(target, log, diag), guard]); return { cookies, diag }; }

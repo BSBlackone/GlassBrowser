@@ -291,7 +291,7 @@ glass.on('cookie-cdp', m => {
       // 0 beallitva – diagnosztika, hogy lassuk, hol akadt el
       let tip;
       if (db === 0) tip = 'Nem talaltam suti-adatbazist ennel a profilnal. Lehet, hogy masik Brave-profilt hasznalsz &ndash; valaszd ki a helyes profilt fent, vagy a Brave-ben nezd meg a brave://version oldalon a „Profile Path"-ot.';
-      else if (raw === 0) tip = 'A suti-adatbazis megvan, de a bongeszo 0 sutit adott vissza (valoszinuleg a Brave nem tudta visszafejteni a vedett sutiket ebben a modban). Ezt tovabb vizsgalom.';
+      else if (raw === 0) tip = 'A suti-adatbazis megvan, de a bongeszo 0 sutit adott vissza. Gyozodj meg rola, hogy a forrasbongeszo (pl. Brave) TELJESEN be van zarva &ndash; a tálca ertesitesi teruleten, a kis ▲ nyilnal is &ndash;, majd probald ujra.';
       else tip = `A bongeszo ${raw} sutit adott, de egyik sem volt beallithato (${failed} hiba). Ezt tovabb vizsgalom.`;
       st.innerHTML = `<span class="bad">0 bejelentkezes athozva</span><br><span class="note">Diagnosztika &ndash; lemez: ${db.toLocaleString('hu-HU')} bajt, kiolvasva: ${raw.toLocaleString('hu-HU')}, beallitva: ${n}, hibas: ${failed}. ${tip}</span>`;
     }
