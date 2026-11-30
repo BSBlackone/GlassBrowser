@@ -95,23 +95,19 @@ const YT_SCRIPT = `(function(){
     };
   } catch(e){}
 
-  // 2) a mégis elinduló hirdetések AZONNALI átugrása – hogy egy pillanatra se látszódjon.
-  //    FONTOS: csak akkor ugrunk a videó végére, ha a LEJÁTSZÓ tényleg reklám módban van
-  //    (#movie_player.ad-showing/ad-interrupting) – normál videót soha nem bántunk.
+  // 2) a mégis elinduló hirdetések kezelése – KIZÁRÓLAG a YouTube saját „Reklám átugrása"
+  //    gombjának megnyomásával. SOHA nem állítjuk a videó idejét/sebességét, mert az – ha a
+  //    lejátszó állapotát tévesen reklámnak nézzük – a normál videót a végére ugratja (fekete
+  //    kép + playlist-skip). A reklámokat elsősorban a válasz-szűrés (adPlacements stb.) blokkolja.
   function skipAd(){
     try {
       var b = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button.ytp-ad-skip-button-modern');
       if (b) b.click();
-      var player = document.querySelector('#movie_player, .html5-video-player');
-      if (player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))) {
-        var v = player.querySelector('video.html5-main-video') || player.querySelector('video');
-        if (v) { try { v.muted = true; v.playbackRate = 16; } catch(e){} try { if (v.duration && isFinite(v.duration)) v.currentTime = v.duration; } catch(e){} }
-      }
     } catch(e){}
   }
 
-  // a lejátszóra kötünk EGY könnyű figyelőt (csak az ő class-attribútumára), hogy a reklám
-  // megjelenését ne 250 ms múlva, hanem azonnal elkapjuk – így egy pillanatra se látszódjon
+  // a lejátszóra kötünk EGY könnyű figyelőt (csak az ő class-attribútumára), hogy a „Reklám
+  // átugrása" gombot azonnal megnyomjuk, amint megjelenik
   function hookPlayer(){
     try {
       var p = document.querySelector('#movie_player, .html5-video-player');
@@ -153,9 +149,7 @@ const YT_SCRIPT = `(function(){
   // elrejtő CSS a hirdetés-overlayekre + ha mégis elindulna egy videóreklám, a lejátszó képét
   //    azonnal elfeketítjük (amíg a skipAd átugorja), hogy a reklám egy pillanatra se látszódjon
   try {
-    var css = '.ytp-ad-overlay-container,.ytp-ad-overlay-slot,.ytp-ad-progress-list,#masthead-ad,ytd-promoted-sparkles-web-renderer,ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-banner-promo-renderer,ytd-statement-banner-renderer,ytd-display-ad-renderer,.ytd-companion-slot-renderer{display:none!important}'
-      + '.ad-showing video.html5-main-video,.ad-interrupting video.html5-main-video{visibility:hidden!important}'
-      + '.ad-showing .ytp-ad-module,.ad-interrupting .ytp-ad-module,.ad-showing .video-ads,.ad-interrupting .video-ads{opacity:0!important;pointer-events:none!important}';
+    var css = '.ytp-ad-overlay-container,.ytp-ad-overlay-slot,.ytp-ad-progress-list,#masthead-ad,ytd-promoted-sparkles-web-renderer,ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-banner-promo-renderer,ytd-statement-banner-renderer,ytd-display-ad-renderer,.ytd-companion-slot-renderer{display:none!important}';
     var s = document.createElement('style'); s.textContent = css;
     (document.head || document.documentElement).appendChild(s);
   } catch(e){}
