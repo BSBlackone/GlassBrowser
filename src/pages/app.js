@@ -282,7 +282,20 @@ async function startCookieCdp() {
 glass.on('cookie-cdp', m => {
   const st = $('#iCookState'); if (!st) return;
   if (m.state === 'progress') st.innerHTML = `<span class="spin"></span> ${esc(m.text)}`;
-  else if (m.state === 'done') { st.innerHTML = `<b>${(m.count || 0).toLocaleString('hu-HU')} bejelentkezes athozva &#10003;</b> &ndash; az erintett oldalakon mar be vagy jelentkezve.`; $$('#iRes [data-a=cookiecdp]').forEach(b => { const sp = b.previousElementSibling; if (sp) sp.textContent = 'athozva'; b.style.display = 'none'; }); }
+  else if (m.state === 'done') {
+    const n = m.count || 0, found = m.found || 0, raw = m.raw || 0, failed = m.failed || 0, db = m.db || 0;
+    if (n > 0) {
+      st.innerHTML = `<b>${n.toLocaleString('hu-HU')} bejelentkezes athozva &#10003;</b> &ndash; az erintett oldalakon mar be vagy jelentkezve.` + (found > n ? ` <span class="note">(${found.toLocaleString('hu-HU')} kiolvasva, ${failed} nem volt beallithato)</span>` : '');
+      $$('#iRes [data-a=cookiecdp]').forEach(b => { const sp = b.previousElementSibling; if (sp) sp.textContent = 'athozva'; b.style.display = 'none'; });
+    } else {
+      // 0 beallitva – diagnosztika, hogy lassuk, hol akadt el
+      let tip;
+      if (db === 0) tip = 'Nem talaltam suti-adatbazist ennel a profilnal. Lehet, hogy masik Brave-profilt hasznalsz &ndash; valaszd ki a helyes profilt fent, vagy a Brave-ben nezd meg a brave://version oldalon a „Profile Path"-ot.';
+      else if (raw === 0) tip = 'A suti-adatbazis megvan, de a bongeszo 0 sutit adott vissza (valoszinuleg a Brave nem tudta visszafejteni a vedett sutiket ebben a modban). Ezt tovabb vizsgalom.';
+      else tip = `A bongeszo ${raw} sutit adott, de egyik sem volt beallithato (${failed} hiba). Ezt tovabb vizsgalom.`;
+      st.innerHTML = `<span class="bad">0 bejelentkezes athozva</span><br><span class="note">Diagnosztika &ndash; lemez: ${db.toLocaleString('hu-HU')} bajt, kiolvasva: ${raw.toLocaleString('hu-HU')}, beallitva: ${n}, hibas: ${failed}. ${tip}</span>`;
+    }
+  }
   else if (m.state === 'error') st.innerHTML = `<span class="bad">Nem sikerult: ${esc(m.text)}</span>`;
 });
 glass.on('pw-export', m => {

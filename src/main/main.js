@@ -759,10 +759,17 @@ const pageApi = {
     const target = importer.cdpTarget(browser, profile);
     if (!target) return { ok: false, error: 'Ez a böngésző nem támogatott vagy nem található a gépen' };
     try {
-      const list = await cdpcookies.readCookies(target, m => broadcastPages('cookie-cdp', { state: 'progress', text: m }));
+      const { cookies: list, diag } = await cdpcookies.readCookies(target, m => broadcastPages('cookie-cdp', { state: 'progress', text: m }));
       const r = await importHooks().cookies(list);
-      broadcastPages('cookie-cdp', { state: 'done', count: r.count, found: r.found });
-      return { ok: true, count: r.count, found: r.found };
+      // diagnosztika fájlba, hogy a 0-s eseteket be lehessen határolni (a felhasználó el tudja küldeni)
+      try {
+        const line = `[${new Date().toISOString()}] ${target.name} profil=${target.profile} root=${target.root}\n` +
+          `  staged: ${JSON.stringify(diag.staged)} cookieDbBytes=${diag.cookieDbBytes}\n` +
+          `  CDP raw=${diag.raw} emptyValue=${diag.emptyValue} | beállítva=${r.count} olvasva=${r.found} hibás=${r.failed}\n`;
+        fs.appendFileSync(path.join(app.getPath('userData'), 'cookie-import.log'), line);
+      } catch {}
+      broadcastPages('cookie-cdp', { state: 'done', count: r.count, found: r.found, failed: r.failed, raw: diag.raw, db: diag.cookieDbBytes });
+      return { ok: true, count: r.count, found: r.found, failed: r.failed, raw: diag.raw, db: diag.cookieDbBytes };
     } catch (e) {
       broadcastPages('cookie-cdp', { state: 'error', text: e.message });
       return { ok: false, error: e.message };

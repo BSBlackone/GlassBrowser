@@ -17,11 +17,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // a profilból csak a sütikhez kellő fájlokat másoljuk (a teljes profil túl nagy lenne)
 function stageProfile(root, profile) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gb-cdp-'));
-  const cp = (rel) => { const src = path.join(root, rel); if (fs.existsSync(src)) { const dst = path.join(tmp, rel); fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(src, dst); } };
+  const staged = [];
+  const cp = (rel) => {
+    const src = path.join(root, rel);
+    try { const st = fs.statSync(src); const dst = path.join(tmp, rel); fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(src, dst); staged.push({ rel, size: st.size }); } catch {}
+  };
   cp('Local State');
   fs.mkdirSync(path.join(tmp, profile), { recursive: true });
-  for (const f of ['Cookies', 'Network/Cookies', 'Preferences', 'Secure Preferences']) cp(path.join(profile, f));
-  return tmp;
+  // a süti-adatbázis mellé a SQLite WAL/journal fájlokat is (különben a legfrissebb sütik kimaradhatnak)
+  for (const base of ['Cookies', 'Network/Cookies']) for (const suf of ['', '-wal', '-shm', '-journal']) cp(path.join(profile, base + suf));
+  for (const f of ['Preferences', 'Secure Preferences']) cp(path.join(profile, f));
+  return { tmp, staged };
 }
 
 function waitForPort(userDir, timeoutMs) {
@@ -166,9 +172,11 @@ function mapCookie(c) {
 }
 
 // a tényleges lépések (indítás → port → sütik), külön időkorlátokkal
-async function readCookiesInner(target, log) {
+async function readCookiesInner(target, log, diag) {
   const { exe, root, profile } = target;
-  const userDir = stageProfile(root, profile);
+  const { tmp: userDir, staged } = stageProfile(root, profile);
+  diag.staged = staged;
+  diag.cookieDbBytes = staged.filter(s => /Cookies$/.test(s.rel)).reduce((a, s) => a + s.size, 0);
   let child = null;
   try {
     log('A böngésző indítása biztonságos módban…');
@@ -191,6 +199,8 @@ async function readCookiesInner(target, log) {
     let ver, lastErr; for (let i = 0; i < 15; i++) { try { ver = await httpJson(`http://127.0.0.1:${portInfo.port}/json/version`); break; } catch (e) { lastErr = e.message; await sleep(300); } }
     if (!ver || !ver.webSocketDebuggerUrl) throw new Error('a böngésző nem válaszol' + (lastErr ? ' (' + lastErr + ')' : ''));
     const cookies = await getCookiesOverWs(ver.webSocketDebuggerUrl);
+    diag.raw = cookies.length;
+    diag.emptyValue = cookies.filter(c => !c.value).length;
     return cookies.map(mapCookie).filter(c => c.host && c.name);
   } finally {
     try { child && child.kill(); } catch {}
@@ -199,11 +209,13 @@ async function readCookiesInner(target, log) {
   }
 }
 
-// fő belépési pont: az egészre egy végső időkorlát, hogy semmiképp ne pörögjön örökké
+// fő belépési pont: az egészre egy végső időkorlát, hogy semmiképp ne pörögjön örökké.
+// Visszatér: { cookies, diag } – a diag diagnosztikát ad (hány süti a lemezen / a CDP-ből), hogy a 0-s esetet be lehessen határolni.
 async function readCookies(target, log = () => {}) {
+  const diag = { staged: [], cookieDbBytes: 0, raw: 0, emptyValue: 0 };
   let timer;
   const guard = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('Túl sokáig tartott. Zárd be a böngészőt (a tálcán is), majd próbáld újra, vagy használd a kézi belépést az érintett oldalakon.')), 70000); });
-  try { return await Promise.race([readCookiesInner(target, log), guard]); }
+  try { const cookies = await Promise.race([readCookiesInner(target, log, diag), guard]); return { cookies, diag }; }
   finally { clearTimeout(timer); }
 }
 
