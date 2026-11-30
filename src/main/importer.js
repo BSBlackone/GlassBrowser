@@ -320,6 +320,17 @@ function firefoxPasswords(dir, who) {
   return { list, locked };
 }
 
+
+// a CDP-alapú süti-áthozáshoz: a böngésző exe-je, a User Data gyökér és a profil mappaneve
+function cdpTarget(id, profile) {
+  const row = CHROMIUM.find(r => r[0] === id); if (!row) return null;
+  const exe = browserExe(id); const root = pick(row);
+  if (!exe || !exists(root)) return null;
+  const b = detect().find(x => x.id === id);
+  const pr = b && (b.profiles.find(p => p.dir === profile) || b.profiles[0]);
+  return { exe, root, profile: (pr && pr.dir) || 'Default', name: row[1] };
+}
+
 /* ---------- Netscape HTML könyvjelző fájl (Safari, minden böngésző exportja) ---------- */
 function parseBookmarkHtml(html) {
   const out = []; const stack = []; let pending = null;
@@ -403,4 +414,4 @@ async function run(opts, hooks) {
   return result;
 }
 
-module.exports = { detect, run, parseBookmarkHtml, openPasswordExport, _test: { decrypt, der, nssDecrypt, chromiumBookmarks } };
+module.exports = { detect, run, parseBookmarkHtml, openPasswordExport, cdpTarget, _test: { decrypt, der, nssDecrypt, chromiumBookmarks } };

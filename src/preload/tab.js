@@ -9,14 +9,20 @@ if (location.protocol === 'glass:') {
   });
 }
 
-/* ---------- Google bejelentkezés: a lap Firefoxként jelentkezik (lásd main.js loginUA), legyen ez következetes ---------- */
+/* ---------- Google bejelentkezés: a lap Firefoxként jelentkezik (a fejlécet a main.js loginHeaders írja át) ---------- */
 if (location.hostname === 'accounts.google.com') {
+  const v = 135 + Math.max(0, Math.floor((Date.now() - Date.UTC(2025, 1, 4)) / (28 * 864e5)));
+  const os = process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64' : process.platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10.15' : 'X11; Linux x86_64';
+  const plat = process.platform === 'win32' ? 'Win32' : process.platform === 'darwin' ? 'MacIntel' : 'Linux x86_64';
+  const ua = `Mozilla/5.0 (${os}; rv:${v}.0) Gecko/20100101 Firefox/${v}.0`;
   try {
     contextBridge.executeInMainWorld({
-      func: () => {
-        try { Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => undefined, configurable: true }); } catch {}
+      func: (ua, plat) => {
+        const def = (k, val) => { try { Object.defineProperty(Navigator.prototype, k, { get: () => val, configurable: true }); } catch {} };
+        def('userAgent', ua); def('appVersion', ua.slice(8)); def('platform', plat); def('vendor', ''); def('userAgentData', undefined);
         try { delete window.chrome; } catch {}
       },
+      args: [ua, plat],
     });
   } catch {}
 }

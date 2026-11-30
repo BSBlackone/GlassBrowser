@@ -24,6 +24,22 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'glass', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, codeCache: true } },
 ]);
 
+// hibanapló: a fő folyamat váratlan hibái ne zárják be a böngészőt, csak kerüljenek a naplóba
+function crashLog(kind, err) {
+  try {
+    const f = require('path').join(app.getPath('userData'), 'hibanaplo.txt');
+    const line = `[${new Date().toISOString()}] ${kind}: ${err && err.stack || err}\n`;
+    const fsx = require('fs'); try { if (fsx.statSync(f).size > 512 * 1024) fsx.unlinkSync(f); } catch {}
+    fsx.appendFileSync(f, line);
+  } catch {}
+  console.error(kind, err);
+}
+process.on('uncaughtException', e => crashLog('uncaughtException', e));
+process.on('unhandledRejection', e => crashLog('unhandledRejection', e));
+app.on('child-process-gone', (_, d) => { if (d.reason !== 'clean-exit') crashLog('child-process-gone', `${d.type} ${d.reason} ${d.exitCode}`); });
+app.on('render-process-gone', (_, wc, d) => { if (d.reason !== 'clean-exit') crashLog('render-process-gone', `${d.reason} ${d.exitCode} ${wc && !wc.isDestroyed() ? wc.getURL().slice(0, 120) : ''}`); });
+try { require('electron').crashReporter.start({ uploadToServer: false }); } catch {}
+
 // egy példány: a második indítás (pl. link megnyitása) a meglévő ablakba nyit lapot
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 
@@ -34,6 +50,7 @@ const hub = require('./hub');
 const updater = require('./updater');
 const passwords = require('./passwords');
 const importer = require('./importer');
+const cdpcookies = require('./cdpcookies');
 const W = require('./window');
 const { BrowserWin, windows, fromWebContents, fromBrowserWindow, NEWTAB } = W;
 
@@ -87,16 +104,16 @@ function loginHeaders(ses) {
     cb({ requestHeaders: h });
   });
 }
-// a lap saját azonosítója (navigator.userAgent) is váltson a bejelentkezési oldalon, majd vissza
+// A webContents.setUserAgent navigáció közben összeomlaszthatja a böngészőt, ezért a lap azonosítóját
+// (navigator.userAgent) a tab preload írja át az accounts.google.com oldalon. Itt csak a sütiket mentjük
+// azonnal lemezre a bejelentkezés után, hogy egy váratlan bezárás se vigye el őket.
 function loginUA(wc) {
-  const fix = (url, main) => {
-    if (main === false || wc.isDestroyed()) return;
-    const want = GOOGLE_LOGIN.test(url || '') ? firefoxUA() : cleanUA(wc.session.getUserAgent());
-    if (wc.getUserAgent() !== want) wc.setUserAgent(want);
-  };
-  wc.on('did-start-navigation', (e, url, inPage, main) => { if (!inPage) fix(e && e.url || url, e && e.isMainFrame !== undefined ? e.isMainFrame : main); });
-  wc.on('did-redirect-navigation', (e, url, inPage, main) => fix(e && e.url || url, e && e.isMainFrame !== undefined ? e.isMainFrame : main));
-  const u = wc.getURL(); if (u) fix(u, true);
+  let wasLogin = false, t = null;
+  wc.on('did-navigate', (e, url) => {
+    const isLogin = GOOGLE_LOGIN.test(url || '');
+    if (wasLogin && !isLogin) { clearTimeout(t); t = setTimeout(() => { if (!wc.isDestroyed()) wc.session.cookies.flushStore().catch(() => {}); }, 1500); }
+    wasLogin = isLogin;
+  });
 }
 const sessions = new Map();
 function sessionFor(incognito) {
@@ -737,6 +754,21 @@ const pageApi = {
     return r;
   },
   importPwExportStop: () => stopPwCsv(),
+  // a bejelentkezések (sütik) áthozása a forrásböngésző engedélyezett hibakereső felületén át
+  importCookiesCdp: async ({ browser, profile }) => {
+    const target = importer.cdpTarget(browser, profile);
+    if (!target) return { ok: false, error: 'Ez a böngésző nem támogatott vagy nem található a gépen' };
+    try {
+      const list = await cdpcookies.readCookies(target, m => broadcastPages('cookie-cdp', { state: 'progress', text: m }));
+      const r = await importHooks().cookies(list);
+      broadcastPages('cookie-cdp', { state: 'done', count: r.count, found: r.found });
+      return { ok: true, count: r.count, found: r.found };
+    } catch (e) {
+      broadcastPages('cookie-cdp', { state: 'error', text: e.message });
+      return { ok: false, error: e.message };
+    }
+  },
+
   importFile: async () => {
     const r = await dialog.showOpenDialog({ properties: ['openFile'], title: 'Exportált jelszavak (CSV) vagy könyvjelzők (HTML)', filters: [{ name: 'CSV vagy HTML', extensions: ['csv', 'html', 'htm'] }] });
     if (r.canceled) return null;
@@ -952,7 +984,7 @@ const pendingOpen = [];
 app.on('open-url', (e, url) => { e.preventDefault(); const bw = app.isReady() && normalWin(); if (bw) { bw.newTab({ url }); bw.win.focus(); } else pendingOpen.push(url); });
 app.on('open-file', (e, file) => { e.preventDefault(); const url = pathToFileURL(file).href; const bw = app.isReady() && normalWin(); if (bw) bw.newTab({ url }); else pendingOpen.push(url); });
 
-app.on('before-quit', () => { quitting = true; saveSession(true); store.flushAll(); });
+app.on('before-quit', () => { quitting = true; saveSession(true); store.flushAll(); for (const ses of sessions.keys()) { try { ses.cookies.flushStore(); } catch {} } });
 app.on('window-all-closed', () => { if (!IS_MAC) app.quit(); });
 app.on('activate', () => { if (!windows.size) new BrowserWin({}); });
 

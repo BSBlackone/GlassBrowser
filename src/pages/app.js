@@ -225,7 +225,7 @@ function resText(k, r) {
   else t = `${r.count.toLocaleString('hu-HU')} átvéve ✓` + (r.found > r.count ? ` (${(r.found - r.count).toLocaleString('hu-HU')} már megvolt)` : '');
   if (r.skipped) t += ` · ${r.skipped} már megvolt`;
   const sep = () => (t ? ' · ' : '');
-  if (r.locked && k === 'cookies') t += sep() + `<span class="soft">${r.locked.toLocaleString('hu-HU')} bejelentkezést a Chrome védelme egyik böngészőbe sem engedi átvinni – ezeken az oldalakon egyszer lépj be újra, a jelszót a GlassBrowser kitölti</span>`;
+  if (r.locked && k === 'cookies') t += sep() + `<span class="soft">${r.locked.toLocaleString('hu-HU')} bejelentkezés a Chrome védelme alatt áll</span> <button class="btn primary sm" data-a="cookiecdp">Bejelentkezések áthozása</button>`;
   else if (r.locked) t += sep() + `<span class="soft">${r.locked.toLocaleString('hu-HU')} jelszót a Chrome védelme miatt az exportjával kell átvenni</span> <button class="btn primary sm" data-a="pwexp">Átvétel most</button>`;
   if (r.failed && k === 'extensions') t += sep() + `<span class="bad">${r.failed} nem települt${r.names && r.names.length ? ': ' + esc(r.names.join(', ')) : ''}</span>`;
   return t;
@@ -261,6 +261,24 @@ async function startPwExport() {
   box.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 $('#iRes').addEventListener('click', e => { if (e.target.closest('[data-a=pwexp]')) startPwExport(); });
+$('#iRes').addEventListener('click', e => { if (e.target.closest('[data-a=cookiecdp]')) startCookieCdp(); });
+async function startCookieCdp() {
+  const id = $('#iBrowser').value, name = BRN(id);
+  const box = $('#iCookie'); box.classList.remove('hidden');
+  box.innerHTML = `<h3>Bejelentkezesek athozasa &ndash; ${esc(name)}</h3>
+    <p class="note">A GlassBrowser a(z) ${esc(name)} sajat, biztonsagos feluleten olvassa ki a bejelentkezeseidet (a bongeszo maga fejti vissza oket). A futo ${esc(name)} ablakaidhoz nem nyul. Ez eltarthat par masodpercig.</p>
+    <div class="row"><div><small id="iCookState"><span class="spin"></span> Folyamatban...</small></div><button class="btn ghost sm" id="iCookCancel">Bezaras</button></div>`;
+  $('#iCookCancel').onclick = () => box.classList.add('hidden');
+  box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const r = await G('importCookiesCdp', { browser: id, profile: $('#iProfile').value });
+  if (!r.ok) { const st = $('#iCookState'); if (st) st.innerHTML = `<span class="bad">Nem sikerult: ${esc(r.error)}. Zard be a(z) ${esc(name)} bongeszot, es probald ujra.</span>`; }
+}
+glass.on('cookie-cdp', m => {
+  const st = $('#iCookState'); if (!st) return;
+  if (m.state === 'progress') st.innerHTML = `<span class="spin"></span> ${esc(m.text)}`;
+  else if (m.state === 'done') { st.innerHTML = `<b>${(m.count || 0).toLocaleString('hu-HU')} bejelentkezes athozva &#10003;</b> &ndash; az erintett oldalakon mar be vagy jelentkezve.`; $$('#iRes [data-a=cookiecdp]').forEach(b => { const sp = b.previousElementSibling; if (sp) sp.textContent = 'athozva'; b.style.display = 'none'; }); }
+  else if (m.state === 'error') st.innerHTML = `<span class="bad">Nem sikerult: ${esc(m.text)}</span>`;
+});
 glass.on('pw-export', m => {
   const box = $('#iPwExp'); if (!box || box.classList.contains('hidden')) return;
   if (m.state === 'done') {

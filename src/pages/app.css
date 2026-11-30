@@ -107,3 +107,5 @@ input[type=checkbox] { accent-color: var(--a1); width: 16px; height: 16px; }
 .ext.off { opacity: .55; }
 .ext.off .eico { filter: grayscale(1); }
 .ext.off:hover { opacity: .8; }
+#iCookie h3, #iPwExp h3 { margin-bottom: 8px; }
+#iCookie .note { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 0 0 12px; }
