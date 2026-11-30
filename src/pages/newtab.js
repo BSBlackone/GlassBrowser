@@ -41,13 +41,6 @@ $('#addForm').onsubmit = async e => {
   $('#addModal').classList.add('hidden'); render();
 };
 $('#search').onsubmit = e => { e.preventDefault(); const q = $('#q').value.trim(); if (q) glass.invoke('open', { url: q }); };
-// a keresőmező legyen egyből aktív (ne kelljen rákattintani) – betöltéskor és valahányszor a lap előtérbe kerül
-function focusSearch() {
-  if (!$('#addModal').classList.contains('hidden')) return; // ne lopjuk el a fókuszt nyitott modálnál
-  const q = $('#q'); if (q) { try { q.focus({ preventScroll: true }); } catch { q.focus(); } }
-}
-window.addEventListener('focus', focusSearch);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) focusSearch(); });
 function stats(n) {
   $('#sBlocked').textContent = n.toLocaleString('hu-HU');
   const sec = Math.round(n * 0.05); // ~50 ms / blokkolt kérés (a Brave is így becsül)
@@ -60,7 +53,6 @@ function stats(n) {
   document.body.classList.toggle('no-fx', !data.effects);
   $('#q').placeholder = `Keresés: ${data.engine} vagy cím beírása`;
   render(); stats(data.blocked);
-  focusSearch();
   // első indításkor: adatok átvétele a régi böngészőből
   if (data.offerImport) {
     $('#impOffer').classList.remove('hidden');

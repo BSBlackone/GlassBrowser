@@ -233,7 +233,7 @@ class BrowserWin {
     }
     this.tabs.splice(i, 0, t);
     if (active) this.select(t.id); else this.sendState();
-    if (active && (!url || url === NEWTAB)) setTimeout(() => this.ui('focus-address', {}), 30);
+    if (active && (!url || url === NEWTAB)) setTimeout(() => { if (!this.win.isDestroyed()) { this.win.webContents.focus(); this.ui('focus-address', {}); } }, 30);
     this.saveSoon();
     return t;
   }
@@ -250,7 +250,8 @@ class BrowserWin {
     if (hooks.extensions && !this.incognito && t.wc) hooks.extensions.selectTab(t.wc);
     this.closePopup('select');
     this.sendState();
-    setTimeout(() => { if (this.active === t && t.wc && !this.win.webContents.isFocused()) t.wc.focus(); }, 0);
+    if (t.url === NEWTAB) setTimeout(() => { if (this.active === t && !this.win.isDestroyed()) { this.win.webContents.focus(); this.ui('focus-address', {}); } }, 0);
+    else setTimeout(() => { if (this.active === t && t.wc && !this.win.webContents.isFocused()) t.wc.focus(); }, 0);
     this.saveSoon();
   }
   detach(t) {
