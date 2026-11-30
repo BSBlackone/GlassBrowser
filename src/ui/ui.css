@@ -24,7 +24,7 @@ body.mac.fullscreen .mac-space { display: none; }
 .tabs-row { position: relative; display: flex; align-items: flex-end; min-width: 0; flex: 0 1 auto; height: 36px; gap: 3px; overflow: hidden; }
 .strip-fill { flex: 1; align-self: stretch; min-width: 40px; }
 
-.tab { -webkit-app-region: no-drag; position: relative; display: flex; align-items: center; gap: 8px; width: 230px; min-width: 34px; flex: 0 1 230px; height: 34px; padding: 0 8px 0 11px; border-radius: 12px; color: var(--muted); font-size: 12.5px; cursor: default; transition: background .25s, color .25s, flex-basis .35s var(--ease), width .35s var(--ease), opacity .3s, transform .35s var(--ease); animation: tabin .38s var(--spring) both; }
+.tab { -webkit-app-region: no-drag; position: relative; display: flex; align-items: center; gap: 8px; width: 230px; min-width: 56px; flex: 0 1 230px; height: 34px; padding: 0 8px 0 11px; border-radius: 12px; color: var(--muted); font-size: 12.5px; cursor: default; transition: background .25s, color .25s, flex-basis .35s var(--ease), width .35s var(--ease), opacity .3s, transform .35s var(--ease); animation: tabin .38s var(--spring) both; }
 @keyframes tabin { from { opacity: 0; transform: translateY(8px) scale(.9); } }
 .tab:hover { background: rgba(255,255,255,.07); color: #fff; }
 .tab.active { color: #fff; background: linear-gradient(135deg, rgba(124,92,255,.42), rgba(34,211,238,.22)); box-shadow: 0 8px 22px -10px rgba(124,92,255,.85), inset 0 1px 0 rgba(255,255,255,.22), inset 0 0 0 1px rgba(255,255,255,.08); }
@@ -51,9 +51,12 @@ body.mac.fullscreen .mac-space { display: none; }
 .t-close svg { width: 12px; height: 12px; stroke-width: 2.2; }
 .tab:hover .t-close, .tab.active .t-close { opacity: 1; }
 .t-close:hover { background: rgba(255,255,255,.14); color: #fff; }
-.tabs-row.narrow .tab:not(.active) .t-close { display: none; }
-.tabs-row.narrow .tab { padding: 0 6px; justify-content: center; }
-.tabs-row.narrow .tab:not(.active) .t-title { display: none; }
+/* szűk fülsáv: a címet mindig elrejtjük, hogy a favikon és az × ne csússzon egymásra.
+   A nem aktív fül csak a favikont mutatja (középen), az aktív a favikont + ×-et (két szélen). */
+.tabs-row.narrow .tab .t-title { display: none; }
+.tabs-row.narrow .tab:not(.active) .t-close, .tabs-row.narrow .tab:not(.active) .t-audio { display: none; }
+.tabs-row.narrow .tab:not(.active) { padding: 0 6px; justify-content: center; gap: 0; }
+.tabs-row.narrow .tab.active { padding: 0 6px 0 9px; gap: 4px; justify-content: space-between; }
 .t-badge { position: absolute; top: 3px; left: 22px; width: 7px; height: 7px; border-radius: 50%; background: var(--a3); box-shadow: 0 0 8px var(--a3); display: none; }
 .new-tab { -webkit-app-region: no-drag; width: 30px; height: 30px; margin-bottom: 2px; border-radius: 10px; display: grid; place-items: center; color: var(--muted); transition: .25s var(--spring); flex: none; }
 .new-tab svg { width: 17px; height: 17px; }

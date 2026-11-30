@@ -68,10 +68,11 @@ function fitTabs() {
   const row = $('#tabs');
   const avail = $('#strip').clientWidth - (gb.platform === 'darwin' ? 72 : 190) - 140;
   const n = S.tabs.filter(t => !t.pinned).length, pins = S.tabs.length - n;
-  const w = n ? Math.max(34, Math.min(230, (avail - pins * 43) / n - 3)) : 230;
+  const w = n ? Math.max(56, Math.min(230, (avail - pins * 43) / n - 3)) : 230;
   row.style.setProperty('--tw', w + 'px');
   for (const el of row.children) if (!el.classList.contains('pinned')) { el.style.flexBasis = w + 'px'; el.style.width = w + 'px'; }
-  row.classList.toggle('narrow', w < 72);
+  // amint a cím már nem férne el értelmesen, favikon(+×) nézetre váltunk, hogy semmi ne csússzon egymásra
+  row.classList.toggle('narrow', w < 112);
 }
 addEventListener('resize', fitTabs);
 function closeTab(id) {
