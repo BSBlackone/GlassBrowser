@@ -250,7 +250,7 @@ class BrowserWin {
     if (hooks.extensions && !this.incognito && t.wc) hooks.extensions.selectTab(t.wc);
     this.closePopup('select');
     this.sendState();
-    if (t.url !== NEWTAB) setTimeout(() => { if (this.active === t && t.wc && !this.win.webContents.isFocused()) t.wc.focus(); }, 0);
+    setTimeout(() => { if (this.active === t && t.wc && !this.win.webContents.isFocused()) t.wc.focus(); }, 0);
     this.saveSoon();
   }
   detach(t) {
