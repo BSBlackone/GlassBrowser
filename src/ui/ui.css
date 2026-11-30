@@ -21,7 +21,7 @@ body.mac.fullscreen .mac-space { display: none; }
 .brand-mini { align-self: center; width: 26px; height: 26px; flex: none; border-radius: 9px; display: grid; place-items: center; background: linear-gradient(135deg, var(--a1), var(--a2)); box-shadow: 0 6px 18px -4px rgba(124,92,255,.8); }
 .brand-mini svg { width: 16px; height: 16px; color: #fff; stroke-width: 1.6; }
 .tabs-wrap { display: flex; align-items: flex-end; min-width: 0; flex: 0 1 auto; gap: 4px; }
-.tabs-row { position: relative; display: flex; align-items: flex-end; min-width: 0; height: 36px; gap: 3px; }
+.tabs-row { position: relative; display: flex; align-items: flex-end; min-width: 0; flex: 0 1 auto; height: 36px; gap: 3px; overflow: hidden; }
 .strip-fill { flex: 1; align-self: stretch; min-width: 40px; }
 
 .tab { -webkit-app-region: no-drag; position: relative; display: flex; align-items: center; gap: 8px; width: 230px; min-width: 34px; flex: 0 1 230px; height: 34px; padding: 0 8px 0 11px; border-radius: 12px; color: var(--muted); font-size: 12.5px; cursor: default; transition: background .25s, color .25s, flex-basis .35s var(--ease), width .35s var(--ease), opacity .3s, transform .35s var(--ease); animation: tabin .38s var(--spring) both; }

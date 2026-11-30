@@ -94,3 +94,18 @@ html, body.ov-body { background: transparent !important; }
 .ext-pin.on svg { fill: rgba(167,139,250,.35); }
 .ext-pin:active { transform: scale(.88); }
 .ext-empty { padding: 14px 12px; color: var(--muted, #a5a8c8); font-size: 13px; }
+
+/* YouTube letöltés menü */
+.ytdl-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px 10px; font-weight: 600; font-size: 14px; }
+.ytdl-head svg { width: 18px; height: 18px; color: var(--a2); }
+.ytdl-head b { background: linear-gradient(90deg, var(--a2), var(--a1)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.ytdl-h { padding: 8px 10px 4px; font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--faint); }
+.ytdl-opt { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 9px 12px; border-radius: 11px; text-align: left; color: #e7e8ff; }
+.ytdl-opt:hover { background: rgba(255,255,255,.09); color: #fff; }
+.ytdl-opt small { color: var(--faint); font-size: 12px; }
+.ytdl-opt.on { background: linear-gradient(135deg, rgba(124,92,255,.55), rgba(34,211,238,.32)); color: #fff; }
+.ytdl-opt.on small { color: rgba(255,255,255,.8); }
+.ytdl-status { display: none; margin: 6px 6px 2px; padding: 9px 12px; border-radius: 11px; font-size: 12.5px; color: #cfe9d8; background: rgba(52,211,153,.14); border: 1px solid rgba(52,211,153,.3); }
+.ytdl-status.show { display: block; }
+.ytdl-status.bad { color: #ffd6dd; background: rgba(251,113,133,.14); border-color: rgba(251,113,133,.35); }
+.ytdl-status .link { color: var(--a2); text-decoration: underline; }

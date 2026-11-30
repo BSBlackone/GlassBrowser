@@ -433,9 +433,9 @@ async function savePage(wc) {
 }
 
 /* ---------- YouTube → GlassHub / GlassDownload ---------- */
-async function ytDownload(bw, a) {
+async function ytDownload(bw, a, silent) {
   const r = await hub.download(a);
-  if (!r.ok && r.error === 'nohub' && bw) bw.ui('notice', { kind: 'nohub', text: 'A letöltéshez a GlassHub kell (GlassDownload). Telepítsd vagy frissítsd a GlassHubot!' });
+  if (!silent && bw && !r.ok && r.error === 'nohub') bw.openPopup('notice', { kind: 'nohub', text: 'A letöltéshez a GlassHub kell (GlassDownload). Telepítsd vagy frissítsd a GlassHubot!' });
   return r;
 }
 
@@ -593,7 +593,7 @@ function cmd(bw, name, a) {
     case 'update-install': return updater.install();
     case 'update-check': return updater.check(true);
     case 'hub-get': return shell.openExternal('https://github.com/BSBlackone/GlassHub/releases/latest');
-    case 'hub-open': if (hub.hubInstalled()) shell.openExternal('glasshub://open'); else bw.ui('notice', { kind: 'nohub', text: 'A GlassHub nincs telepítve ezen a gépen.' }); return;
+    case 'hub-open': if (hub.hubInstalled()) shell.openExternal('glasshub://open'); else bw.openPopup('notice', { kind: 'nohub', text: 'A GlassHub nincs telepítve ezen a gépen.' }); return;
     case 'yt-menu': if (wc) wc.send('yt:menu', {}); return;
     case 'tab-menu': return tabMenu(bw, a);
     case 'open-url': return bw.newTab({ url: a.url, active: !a.background });
@@ -958,6 +958,8 @@ ipcMain.handle('ui:invoke', async (e, name, a) => {
     case 'update': return updater.get();
     case 'state': return bw ? { tabs: bw.tabs.map(t => t.state()), active: bw.active && bw.active.id, incognito: bw.incognito, win: bw.winState() } : null;
     case 'hub': return { installed: hub.hubInstalled() };
+    case 'yt-info': { const t = bw && bw.active; const u = (t && (t.rawUrl || t.url)) || ''; const yt = /^https:\/\/(www\.|m\.)?youtube\.com\/(watch|shorts\/)/i.test(u); return { yt, url: u, title: t && t.title, q: S().ytQuality || '1080', hub: hub.hubInstalled() }; }
+    case 'yt-dl': { const t = bw && bw.active; const u = (t && (t.rawUrl || t.url)) || ''; if (a && a.q) { const st = store.get().settings; st.data.ytQuality = a.q; st.save(); } return ytDownload(bw, { url: u, q: a && a.q, title: t && t.title }, true); }
   }
 });
 ipcMain.handle('page:invoke', async (e, name, a) => {

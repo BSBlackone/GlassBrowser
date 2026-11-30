@@ -211,15 +211,13 @@ $('#home').onclick = () => gb.send('home');
 $('#star').onclick = () => gb.send('bookmark');
 $('#zoomPill').onclick = () => gb.send('zoom', 0);
 $('#site').onclick = () => { if (!editing) { const r = omni.getBoundingClientRect(); gb.send('popup', { kind: 'shield', data: { rect: { x: r.left, y: r.bottom + 6 } } }); } };
-$('#ytBtn').onclick = () => gb.send('yt-menu');
-
 /* ---------- felugrók: pajzs, letöltések, menü ---------- */
 function popupAt(btn, kind, right = true) {
   const r = btn.getBoundingClientRect();
   gb.send('popup', { kind, data: { rect: { x: r.left, y: r.bottom + 6, right: innerWidth - r.right, w: r.width } } });
 }
 let openKind = null;
-for (const [id, kind] of [['#shield', 'shield'], ['#dlBtn', 'downloads'], ['#menuBtn', 'menu']]) {
+for (const [id, kind] of [['#ytBtn', 'ytdl'], ['#shield', 'shield'], ['#dlBtn', 'downloads'], ['#menuBtn', 'menu']]) {
   $(id).addEventListener('click', () => {
     if (openKind === kind) { gb.send('popup-close', 'toggle'); openKind = null; return; }
     openKind = kind; popupAt($(id), kind);
@@ -316,7 +314,20 @@ function renderExt() {
     if (el.tab !== tab) el.tab = tab; else if (el.update) el.update();
   });
   $('#extBtn').classList.toggle('hidden', !extState.actions.length);
+  requestAnimationFrame(fitExt);
 }
+// szűk helyen a fölös kitűzött bővítmény-ikonok a puzzle (gyűjtő) menübe kerülnek,
+// hogy soha ne lógjanak a letöltés/menü gombok mögé vagy a képernyőn kívülre
+function fitExt() {
+  const box = $('#extPinned'), tb = $('#toolbar'); if (!box || !tb) return;
+  const kids = [...box.children];
+  kids.forEach(el => { el.style.display = ''; });
+  let hidden = false;
+  for (let i = kids.length - 1; i >= 0 && tb.scrollWidth > tb.clientWidth + 1; i--) { kids[i].style.display = 'none'; hidden = true; }
+  // ha bármit elrejtettünk, a puzzle gomb mindenképp látszik (ott érhető el a többi)
+  if (hidden || extState.actions.length) $('#extBtn').classList.remove('hidden');
+}
+addEventListener('resize', fitExt);
 if (BA && !gb.overlay) {
   BA.addEventListener('update', st => { extState = st || extState; renderExt(); });
   BA.addObserver(EXT_P);

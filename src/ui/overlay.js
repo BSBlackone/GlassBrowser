@@ -169,8 +169,49 @@ function renderNotice(d) {
   pop.innerHTML = `<div class="perm"><p>${esc(d.text)}</p><div class="row"><button class="btn ghost" id="nClose">Bezárás</button>${d.kind === 'nohub' ? '<button class="btn primary" id="nHub">GlassHub letöltése</button>' : ''}</div></div>`;
   $('#nClose').onclick = () => close();
   const h = $('#nHub'); if (h) h.onclick = () => { gb.send('hub-get'); close(); };
-  place(d.rect, 340);
+  place(d.rect || { right: 14, y: 84 }, 340);
   clearTimeout(timer); timer = setTimeout(() => close('timeout'), 12000);
+}
+
+/* ---------- YouTube letöltés (GlassDownload) menü ---------- */
+const YT_OPTS = [
+  { h: 'Videó (MP4)' },
+  { q: 'best', l: 'Legjobb minőség', s: 'akár 4K / 8K' },
+  { q: '2160', l: '4K', s: '2160p' },
+  { q: '1440', l: '2K', s: '1440p' },
+  { q: '1080', l: 'Full HD', s: '1080p' },
+  { q: '720', l: 'HD', s: '720p' },
+  { q: '480', l: 'SD', s: '480p' },
+  { h: 'Csak hang' },
+  { q: 'mp3', l: 'MP3', s: 'legjobb minőség' },
+  { q: 'm4a', l: 'M4A', s: 'AAC, eredeti' },
+  { q: 'wav', l: 'WAV', s: 'veszteségmentes' },
+];
+async function renderYtdl(d) {
+  const info = await gb.invoke('yt-info');
+  pop.className = 'pop glass show ytdl-pop';
+  if (!info || !info.yt) {
+    pop.innerHTML = `<div class="ytdl-head">${I.dl}<span>Letöltés: Glass<b>Download</b></span></div><div class="empty">Nyiss meg egy YouTube videót a letöltéshez.</div>`;
+    place(d.rect, 300); return;
+  }
+  const cur = info.q || '1080';
+  pop.innerHTML = `<div class="ytdl-head">${I.dl}<span>Letöltés: Glass<b>Download</b></span></div>`
+    + YT_OPTS.map(o => o.h ? `<div class="ytdl-h">${esc(o.h)}</div>` : `<button class="ytdl-opt${o.q === cur ? ' on' : ''}" data-q="${esc(o.q)}"><span>${esc(o.l)}</span><small>${esc(o.s)}</small></button>`).join('')
+    + `<div class="ytdl-status" id="ytStatus"></div>`;
+  const status = (txt, bad) => { const s = $('#ytStatus'); if (!s) return; s.textContent = txt; s.className = 'ytdl-status show' + (bad ? ' bad' : ''); };
+  pop.querySelectorAll('.ytdl-opt').forEach(b => b.onclick = async () => {
+    pop.querySelectorAll('.ytdl-opt').forEach(x => x.classList.remove('on')); b.classList.add('on');
+    status('GlassHub megnyitása…');
+    const r = await gb.invoke('yt-dl', { q: b.dataset.q }).catch(e => ({ ok: false, error: String(e) }));
+    if (r && r.ok) { status('Elküldve a GlassDownloadnak – a letöltés a GlassHubban fut.'); clearTimeout(timer); timer = setTimeout(() => close('done'), 2200); }
+    else if (r && r.error === 'nohub') {
+      const s = $('#ytStatus'); if (!s) return;
+      s.className = 'ytdl-status show bad'; s.textContent = 'A letöltéshez a GlassHub kell. ';
+      const a = document.createElement('button'); a.className = 'link'; a.textContent = 'GlassHub letöltése';
+      a.onclick = () => { gb.send('hub-get'); close(); }; s.appendChild(a);
+    } else status('Nem sikerült: ' + ((r && r.error) || 'ismeretlen hiba'), true);
+  });
+  place(d.rect, 300);
 }
 
 /* ---------- bővítmények gyűjtője ---------- */
@@ -211,6 +252,7 @@ async function render(kind, data) {
   if (kind === 'perm') return renderPerm(data);
   if (kind === 'pwsave') return renderPwSave(data);
   if (kind === 'notice') return renderNotice(data);
+  if (kind === 'ytdl') return renderYtdl(data);
   if (kind === 'ext') return renderExt(data);
 }
 gb.on('popup', p => { W = p.w; H = p.h; render(p.kind, p.data); });
