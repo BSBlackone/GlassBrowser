@@ -30,3 +30,13 @@
 .stat .si svg { color: #fff; width: 21px; height: 21px; }
 .stat b { display: block; font-size: 22px; font-weight: 700; letter-spacing: -.4px; }
 .stat span { font-size: 12px; color: var(--muted); }
+.imp-offer { display: flex; align-items: center; gap: 14px; width: min(640px, 100%); margin: 18px auto 22px; padding: 14px 14px 14px 16px; border-radius: 20px; }
+.imp-offer .io-ic { width: 40px; height: 40px; flex: none; border-radius: 13px; display: grid; place-items: center; background: linear-gradient(135deg, var(--a1), var(--a2)); color: #fff; }
+.imp-offer .io-ic svg { width: 20px; height: 20px; }
+.imp-offer .io-t { flex: 1; min-width: 0; }
+.imp-offer .io-t b { display: block; font-size: 14.5px; }
+.imp-offer .io-t small { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.imp-offer .io-x { width: 30px; height: 30px; flex: none; border-radius: 9px; display: grid; place-items: center; color: var(--muted); background: none; border: 0; cursor: pointer; }
+.imp-offer .io-x:hover { background: rgba(255,255,255,.1); color: #fff; }
+.imp-offer .io-x svg { width: 15px; height: 15px; }
+.imp-offer.hidden { display: none; }

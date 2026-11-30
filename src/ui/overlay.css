@@ -76,3 +76,4 @@ html, body.ov-body { background: transparent !important; }
 .perm .row { display: flex; gap: 8px; margin-top: 12px; }
 .perm .row .btn { flex: 1; padding: 9px 14px; font-size: 13px; }
 .perm label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; cursor: pointer; }
+.perm .pw-sub { color: var(--muted); font-size: 12.5px; }

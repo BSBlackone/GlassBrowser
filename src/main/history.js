@@ -74,6 +74,17 @@ function list({ q = '', offset = 0, limit = 200 } = {}) {
   arr.sort((a, b) => b.t - a.t);
   return { total: arr.length, items: arr.slice(offset, offset + limit) };
 }
+// átvett előzmények (más böngészőből): az újabb időpont és a nagyobb látogatásszám marad
+function importMany(items) {
+  let n = 0;
+  for (const it of items) {
+    if (!it || skip(it.url || '') || !it.t) continue;
+    const h = m().get(it.url);
+    if (h) { if (it.t > h.t) h.t = it.t; h.n = Math.max(h.n || 1, it.n || 1); if (!h.title && it.title) h.title = it.title; }
+    else { m().set(it.url, { url: it.url, title: it.title || '', t: it.t, n: it.n || 1 }); n++; }
+  }
+  persist(); return n;
+}
 function remove(urls) { for (const u of urls) m().delete(u); persist(); }
 function clear(sinceMs) {
   if (!sinceMs) m().clear();
@@ -89,6 +100,6 @@ function toggleBookmark(url, title) {
   if (i >= 0) s.data.splice(i, 1); else s.data.push({ id: Date.now().toString(36), url, title: title || url });
   s.save(); return i < 0;
 }
-function setBookmarks(arr) { const s = bm(); s.data = arr.filter(b => b && b.url).map(b => ({ id: b.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 5), url: b.url, title: b.title || b.url })); s.save(); }
+function setBookmarks(arr) { const s = bm(); s.data = arr.filter(b => b && b.url).map(b => ({ id: b.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 5), url: b.url, title: b.title || b.url, folder: b.folder || '', bar: b.bar !== false })); s.save(); }
 
-module.exports = { visit, setTitle, setFavicon, suggest, top, list, remove, clear, isBookmarked, toggleBookmark, setBookmarks, bookmarks: () => bm().data };
+module.exports = { importMany, visit, setTitle, setFavicon, suggest, top, list, remove, clear, isBookmarked, toggleBookmark, setBookmarks, bookmarks: () => bm().data };

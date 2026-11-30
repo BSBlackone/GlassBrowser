@@ -32,6 +32,8 @@ const history = require('./history');
 const adblock = require('./adblock');
 const hub = require('./hub');
 const updater = require('./updater');
+const passwords = require('./passwords');
+const importer = require('./importer');
 const W = require('./window');
 const { BrowserWin, windows, fromWebContents, fromBrowserWindow, NEWTAB } = W;
 
@@ -86,7 +88,7 @@ function setupSession(ses, incognito) {
   }, { useSystemPicker: true });
   return ses;
 }
-const PAGES = { newtab: 'newtab.html', settings: 'app.html', history: 'app.html', bookmarks: 'app.html', downloads: 'app.html', extensions: 'app.html', about: 'app.html', error: 'error.html' };
+const PAGES = { newtab: 'newtab.html', settings: 'app.html', history: 'app.html', bookmarks: 'app.html', downloads: 'app.html', extensions: 'app.html', about: 'app.html', passwords: 'app.html', import: 'app.html', error: 'error.html' };
 function glassProtocol(req) {
   const u = new URL(req.url);
   // webes oldalak nem tölthetik be / ágyazhatják be a belső oldalakat
@@ -398,6 +400,8 @@ function setupWebContents(wc, tab, bwHint) {
   }
   // weboldal nem navigálhat belső (glass://) oldalra
   wc.on('will-navigate', (e, url) => { if (/^glass:/i.test(url) && !/^glass:/i.test(wc.getURL())) e.preventDefault(); });
+  wc.on('did-navigate', () => pwNavigated(wc));
+  wc.on('did-navigate-in-page', (_, __, main) => { if (main) pwNavigated(wc); });
   wc.setWindowOpenHandler(({ url, disposition, features }) => {
     const { bw, tab: t } = fromWebContents(wc);
     if (!bw) return { action: 'deny' };
@@ -473,6 +477,7 @@ function cmd(bw, name, a) {
     case 'popup-update': return bw.updatePopup(a.kind, a.data);
     case 'popup-close': return bw.closePopup(a || 'ui');
     case 'perm-answer': if (bw.permResolve) bw.permResolve(a); bw.closePopup('done'); return;
+    case 'pw-answer': if (bw.pwResolve) bw.pwResolve(a); bw.closePopup('done'); return;
     case 'shield-toggle': { if (!t) return; const h = adblock.host(t.url); if (!h) return; adblock.toggleSite(h); bw.sendTab(t); if (wc) wc.reload(); return; }
     case 'download': return dlAction(a.id, a.act);
     case 'update-install': return updater.install();
@@ -533,6 +538,14 @@ async function suggestRemote(q) {
   } catch { return []; }
 }
 
+// első indításkor (még nincs saját könyvjelző és jelszó) felajánljuk a régi böngésző adatainak átvételét
+let detected = null;
+function offerImport() {
+  if (S().importOffered || passwords.count() > 0 || store.get().bookmarks.data.length > 0) return null;
+  if (!detected) { try { detected = importer.detect().map(b => b.name); } catch { detected = []; } }
+  return detected.length ? detected : null;
+}
+
 /* ---------- belső oldalak API-ja (glass://…) ---------- */
 const pageApi = {
   settings: () => publicSettings(),
@@ -545,7 +558,7 @@ const pageApi = {
     broadcastUI('settings', publicSettings());
     return publicSettings();
   },
-  newtab: () => ({ top: history.top(8), shortcuts: S().shortcuts, blocked: S().blockedTotal, engine: (store.SEARCH[S().search] || store.SEARCH.google).name, effects: S().effects }),
+  newtab: () => ({ offerImport: offerImport(), top: history.top(8), shortcuts: S().shortcuts, blocked: S().blockedTotal, engine: (store.SEARCH[S().search] || store.SEARCH.google).name, effects: S().effects }),
   search: (q) => searchUrl(q),
   history: (o) => history.list(o),
   historyRemove: (urls) => history.remove(urls),
@@ -594,7 +607,140 @@ const pageApi = {
   isDefault: () => app.isDefaultProtocolClient('https'),
   open: ({ url, newTab }) => { const bw = lastWin(); if (!bw) return; const u = resolveInput(url); if (!u) return; if (newTab) bw.newTab({ url: u }); else if (bw.active) bw.active.load(u); },
   hubGet: () => shell.openExternal('https://github.com/BSBlackone/GlassHub/releases/latest'),
+  /* ---------- jelszavak ---------- */
+  passwords: () => ({ list: passwords.all(), encrypted: passwords.encrypted() }),
+  pwReveal: (id) => passwords.reveal(id),
+  pwRemove: (id) => { passwords.remove(id); return passwords.all(); },
+  pwUpdate: ({ id, user, pass }) => { passwords.update(id, { user, pass }); return passwords.all(); },
+  pwAdd: ({ origin, user, pass }) => { let o = String(origin || '').trim(); if (o && !/^https?:\/\//i.test(o)) o = 'https://' + o; if (!passwords.add({ origin: o, user, pass })) throw new Error('Érvénytelen cím vagy üres jelszó'); return passwords.all(); },
+  pwClearNever: () => passwords.clearNever(),
+  pwExport: async () => {
+    const r = await dialog.showSaveDialog({ defaultPath: path.join(app.getPath('documents'), 'GlassBrowser-jelszavak.csv'), filters: [{ name: 'CSV', extensions: ['csv'] }] });
+    if (r.canceled) return false;
+    fs.writeFileSync(r.filePath, passwords.exportCsv()); return true;
+  },
+  /* ---------- adatok átvétele más böngészőkből ---------- */
+  importDetect: () => importer.detect(),
+  importRun: async (opts) => {
+    const res = await importer.run(opts, importHooks(m => broadcastPages('import-progress', m)));
+    broadcastUI('bookmarks', history.bookmarks());
+    return res;
+  },
+  importFile: async () => {
+    const r = await dialog.showOpenDialog({ properties: ['openFile'], title: 'Exportált jelszavak (CSV) vagy könyvjelzők (HTML)', filters: [{ name: 'CSV vagy HTML', extensions: ['csv', 'html', 'htm'] }] });
+    if (r.canceled) return null;
+    const f = r.filePaths[0], txt = fs.readFileSync(f, 'utf8');
+    if (/\.html?$/i.test(f) || /<!DOCTYPE NETSCAPE-Bookmark/i.test(txt)) {
+      const res = { bookmarks: Object.assign({ ok: true }, importHooks().bookmarks(importer.parseBookmarkHtml(txt))) };
+      broadcastUI('bookmarks', history.bookmarks()); return res;
+    }
+    const pr = passwords.importCsv(txt);
+    return { passwords: { ok: true, count: pr.added, skipped: pr.skipped } };
+  },
 };
+
+
+/* ---------- importálás: az átvett adatok beírása a GlassBrowserbe ---------- */
+function importHooks(progress = () => {}) {
+  return {
+    progress,
+    bookmarks: (list) => {
+      const s = store.get().bookmarks, have = new Set(s.data.map(b => b.url));
+      let added = 0;
+      for (const b of list) {
+        if (have.has(b.url)) continue; have.add(b.url);
+        s.data.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), url: b.url, title: b.title || b.url, folder: b.folder || '', bar: !!b.bar });
+        added++;
+      }
+      s.save(); return { count: added, found: list.length };
+    },
+    history: (list) => ({ count: history.importMany(list), found: list.length }),
+    passwords: (list) => {
+      let added = 0;
+      for (const l of list) { const before = passwords.count(); passwords.add(l, false); if (passwords.count() > before) added++; }
+      passwords.flush();
+      return { count: added, found: list.length };
+    },
+    cookies: async (list) => {
+      const ses = sessionFor(false); let ok = 0, bad = 0;
+      const now = Date.now() / 1000;
+      const one = async c => {
+        const host = c.host.replace(/^\./, '');
+        if (!host || !c.name) { bad++; return; }
+        const d = { url: (c.secure ? 'https://' : 'http://') + host + (c.path || '/'), name: c.name, value: c.value || '', path: c.path || '/', secure: c.secure, httpOnly: c.httpOnly,
+          // a munkamenet-sütiket 14 napig megtartjuk, hogy a bejelentkezések megmaradjanak
+          expirationDate: c.exp || now + 14 * 86400 };
+        if (c.host.startsWith('.') && !c.name.startsWith('__Host-')) d.domain = c.host;
+        if (c.sameSite && c.sameSite !== 'unspecified') d.sameSite = c.sameSite === 'no_restriction' && !c.secure ? 'lax' : c.sameSite;
+        try { await ses.cookies.set(d); ok++; } catch { bad++; }
+      };
+      for (let i = 0; i < list.length; i += 50) await Promise.all(list.slice(i, i + 50).map(one));
+      await ses.cookies.flushStore().catch(() => {});
+      return { count: ok, found: list.length, failed: bad };
+    },
+    extensions: async (list) => {
+      const { installExtension } = require('electron-chrome-web-store');
+      const ses = sessionFor(false), se = ses.extensions || ses;
+      const have = new Set(se.getAllExtensions().map(x => x.id));
+      let ok = 0; const failed = [];
+      for (const x of list) {
+        if (have.has(x.id)) { ok++; continue; }
+        progress('extensions:' + x.name);
+        try { await installExtension(x.id, { session: ses }); ok++; } catch (e) { failed.push(x.name); }
+      }
+      broadcastUI('extensions-changed', {});
+      return { count: ok, found: list.length, failed: failed.length, names: failed.slice(0, 8) };
+    },
+    settings: (o) => {
+      const patch = {}; for (const k of ['search', 'startup', 'bookmarksBar']) if (o[k] !== undefined) patch[k] = o[k];
+      pageApi.setSettings(patch);
+      return { count: Object.keys(patch).length, applied: patch };
+    },
+  };
+}
+function broadcastPages(ch, data) { for (const wc of webContents.getAllWebContents()) { try { if (!wc.isDestroyed() && wc.getURL().startsWith('glass://')) wc.send('page:' + ch, data); } catch {} } }
+
+/* ---------- jelszavak: kitöltés és mentés felajánlása ---------- */
+const pwPending = new Map(); // webContentsId -> { url, user, pass, timer }
+function pwTabOf(e) {
+  const f = e.senderFrame, wc = e.sender;
+  if (!f || !wc || f !== wc.mainFrame) return null;
+  const { bw, tab } = fromWebContents(wc);
+  if (!bw || !tab) return null;
+  return { bw, tab, url: f.url };
+}
+ipcMain.handle('pw:get', (e) => { const t = pwTabOf(e); if (!t || !/^https?:/.test(t.url)) return []; return passwords.match(t.url).map(l => ({ id: l.id, user: l.user, pass: l.pass })); });
+ipcMain.on('pw:used', (e, id) => { if (pwTabOf(e)) passwords.touch(String(id)); });
+ipcMain.on('pw:offer', (e, d) => {
+  const t = pwTabOf(e); if (!t || t.tab.incognito || !d || typeof d.pass !== 'string' || !d.pass || d.pass.length > 512) return;
+  const user = String(d.user || '').slice(0, 256), state = passwords.offerState(t.url, user, d.pass);
+  if (state === 'skip') return;
+  const id = e.sender.id, old = pwPending.get(id); if (old) clearTimeout(old.timer);
+  const p = { url: t.url, user, pass: d.pass, state, bw: t.bw };
+  // csak a sikeres bejelentkezés után (másik oldalra navigál) kérdezünk; 30 mp után elfelejtjük
+  p.timer = setTimeout(() => pwPending.delete(id), 30000);
+  pwPending.set(id, p);
+});
+const noHash = u => String(u || '').split('#')[0];
+function pwNavigated(wc) {
+  const p = pwPending.get(wc.id); if (!p) return;
+  // ugyanarra az oldalra visszadobott űrlap = valószínűleg hibás jelszó
+  if (noHash(wc.getURL()) === noHash(p.url)) return;
+  clearTimeout(p.timer); p.timer = setTimeout(() => pwAsk(wc.id), 400);
+}
+function pwAsk(id) {
+  const p = pwPending.get(id); pwPending.delete(id);
+  if (!p || p.bw.win.isDestroyed()) return;
+  const bw = p.bw;
+  if (bw.pwResolve) bw.pwResolve(null);
+  bw.pwResolve = (ans) => {
+    bw.pwResolve = null;
+    if (!ans) return;
+    if (ans.act === 'save') passwords.add({ origin: p.url, user: p.user, pass: p.pass });
+    if (ans.act === 'never') passwords.neverFor(p.url);
+  };
+  bw.openPopup('pwsave', { host: adblock.host(p.url), user: p.user, update: p.state === 'update' });
+}
 
 /* ---------- munkamenet mentése / visszaállítása ---------- */
 let saveTimer = null;

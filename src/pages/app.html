@@ -24,6 +24,8 @@
       <a data-sec="bookmarks"><svg viewBox="0 0 24 24"><path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.6L12 16.7l-5.1 2.7 1-5.6-4.1-4 5.7-.8Z"/></svg>Könyvjelzők</a>
       <a data-sec="downloads"><svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19h14"/></svg>Letöltések</a>
       <a data-sec="extensions"><svg viewBox="0 0 24 24"><path d="M9 4h4v3a2 2 0 1 0 4 0V4h3v6h-3a2 2 0 1 0 0 4h3v6h-6v-3a2 2 0 1 0-4 0v3H4v-6h3a2 2 0 1 0 0-4H4V4Z"/></svg>Bővítmények</a>
+      <a data-sec="passwords"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M16 7l2.5 2.5M14 9l2 2"/></svg>Jelszavak</a>
+      <a data-sec="import"><svg viewBox="0 0 24 24"><path d="M12 3v11M7.5 9.5 12 14l4.5-4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>Adatok importálása</a>
       <div class="nav-sep"></div>
       <a data-sec="about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>Névjegy és frissítés</a>
     </nav>
@@ -126,6 +128,37 @@
       <div id="eList" class="elist"></div>
     </section>
 
+    <!-- Jelszavak -->
+    <section data-sec="passwords">
+      <header class="hero small"><h1>Jelszavak</h1><p>A GlassBrowser bejelentkezéskor felajánlja a jelszó mentését, és legközelebb automatikusan kitölti. A jelszavak <b id="pwEnc">titkosítva</b> tárolódnak ezen a gépen.</p></header>
+      <div class="toolrow"><input class="sbox" id="pq" placeholder="Keresés oldal vagy felhasználónév alapján"><button class="btn ghost sm" id="pAdd">Új jelszó</button><button class="btn ghost sm" id="pImport">Importálás CSV-ből</button><button class="btn ghost sm" id="pExport">Exportálás CSV-be</button></div>
+      <div class="card glass hidden" id="pForm">
+        <div class="row"><input class="sbox" id="pfSite" placeholder="Oldal (pl. facebook.com)"><input class="sbox" id="pfUser" placeholder="Felhasználónév"><input class="sbox" id="pfPass" type="password" placeholder="Jelszó"><button class="btn primary sm" id="pfSave">Mentés</button></div>
+      </div>
+      <div id="pList" class="hlist"></div>
+      <p class="hint"><a href="#" id="pNeverReset">A „Soha ezen az oldalon” kivételek törlése</a></p>
+    </section>
+    <!-- Importálás -->
+    <section data-sec="import">
+      <header class="hero small"><h1>Adatok importálása</h1><p>Hozd át egy kattintással mindent egy másik böngészőből: könyvjelzők, előzmények, mentett jelszavak, sütik (így bejelentkezve maradsz), bővítmények és a kereső.</p></header>
+      <div class="card glass">
+        <div class="row"><div><b>Böngésző</b><small id="iHint">Keresés a gépen…</small></div><select id="iBrowser"></select></div>
+        <div class="row" id="iProfRow"><div><b>Profil</b><small>Ha több felhasználó van a böngészőben</small></div><select id="iProfile"></select></div>
+        <div class="checks" id="iWhat">
+          <label><input type="checkbox" value="bookmarks" checked> Könyvjelzők</label>
+          <label><input type="checkbox" value="history" checked> Előzmények</label>
+          <label><input type="checkbox" value="passwords" checked> Mentett jelszavak</label>
+          <label><input type="checkbox" value="cookies" checked> Sütik (bejelentkezések)</label>
+          <label><input type="checkbox" value="extensions" checked> Bővítmények</label>
+          <label><input type="checkbox" value="settings" checked> Kereső és indítás</label>
+        </div>
+        <div class="row"><div><small>Tipp: a sütik és jelszavak átviteléhez előtte zárd be a másik böngészőt.</small></div><button class="btn primary sm" id="iRun">Importálás</button></div>
+      </div>
+      <div class="card glass hidden" id="iResult"><h3>Eredmény</h3><div id="iRes" class="list"></div></div>
+      <div class="card glass">
+        <div class="row"><div><b>Importálás fájlból</b><small>Jelszavak CSV-ből (Chrome, Edge, Brave, Firefox, Safari, Bitwarden, 1Password export) vagy könyvjelzők HTML fájlból (bármely böngésző, Safari)</small></div><button class="btn ghost sm" id="iFile">Fájl kiválasztása</button></div>
+      </div>
+    </section>
     <!-- Névjegy -->
     <section data-sec="about">
       <header class="hero small"><h1>Névjegy</h1></header>

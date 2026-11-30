@@ -5,6 +5,8 @@ Gyors, Chromium alapú böngésző a Glass alkalmazások (GlassShare, GlassHub) 
 - **GlassShield** – beépített hirdetés- és követésblokkoló a **Brave motorjával** ([adblock-rust](https://github.com/brave/adblock-rust)) és a Brave saját listakatalógusával (EasyList, EasyPrivacy, uBlock Origin, Brave listák, süti-értesítések, magyar hufilter). Hálózati blokkolás + elrejtő szabályok + scriptletek (pl. YouTube hirdetések). Naponta frissül.
 - **Chrome bővítmények** – telepítés közvetlenül a Chrome Web Store-ból, bővítménygombok a címsorban.
 - **YouTube letöltés** – a videók alatt „Letöltés” gomb formátumválasztóval (4K…480p, MP3, M4A, WAV); a GlassHub GlassDownload része tölti le (`glasshub://download?url=…&q=…`).
+- **Adatok importálása** – Chrome, Brave, Edge, Opera (GX), Vivaldi, Arc, Yandex, Chromium és Firefox (Zen, LibreWolf, Waterfox): könyvjelzők, előzmények, jelszavak, sütik (bejelentkezések), bővítmények, kereső. Fájlból: jelszavak CSV, könyvjelzők HTML. Első indításkor az új lap felajánlja.
+- **Jelszókezelő** – mentés felajánlása bejelentkezés után, automatikus kitöltés, fióklista a mezőn, CSV import/export; a rendszer kulcstartójával titkosítva (Windows DPAPI, macOS Keychain).
 - **Gyorsaság** – GPU raszterizálás, QUIC, párhuzamos letöltés, előre kapcsolódás, alvó lapok, gyors indulás (csak az aktív lap töltődik be).
 - Fülek húzással, könyvjelzősáv, előzmények, letöltéskezelő, keresés az oldalon, inkognitó ablak, munkamenet visszaállítás, önfrissítés.
 

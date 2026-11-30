@@ -121,3 +121,97 @@ if (/(^|\.)youtube\.com$/.test(location.hostname) && window.top === window) {
   addEventListener('blur', closeMenu);
   ipcRenderer.on('yt:menu', () => { place(); openMenu(document.getElementById('gbx-dl')); });
 }
+
+/* ---------- jelszókezelő: automatikus kitöltés és mentés felajánlása ---------- */
+if (/^https?:$/.test(location.protocol)) (() => {
+  let creds = null, asked = false, menu = null;
+  const visible = el => { if (!el || el.disabled || el.readOnly) return false; const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; const cs = getComputedStyle(el); return cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > 0.05; };
+  const pwFields = () => [...document.querySelectorAll('input[type=password]')].filter(visible);
+  const USERISH = /user|mail|login|account|name|identifier|ident|phone|tel|azonos|felhaszn/i;
+  function userFieldFor(pw) {
+    const scope = pw.form || document;
+    const inputs = [...scope.querySelectorAll('input')].filter(i => /^(text|email|tel|)$/i.test(i.type) && visible(i));
+    const before = inputs.filter(i => i.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const tagged = before.filter(i => /username|email/.test(i.autocomplete || '') || USERISH.test((i.name || '') + ' ' + (i.id || '') + ' ' + (i.placeholder || '')));
+    return tagged.pop() || before.pop() || null;
+  }
+  // React/Vue mezők: a natív setterrel írunk és eseményt küldünk, hogy az oldal is lássa
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  function put(el, v) {
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    setter.call(el, v);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    el.style.setProperty('background-color', 'rgba(124,92,255,.14)', 'important');
+  }
+  function fill(c) {
+    const pws = pwFields(); if (!pws.length) return;
+    const pw = pws[0], u = userFieldFor(pw);
+    if (u && c.user) put(u, c.user);
+    put(pw, c.pass); pw.blur();
+    ipcRenderer.send('pw:used', c.id);
+  }
+  function closeMenu() { if (menu) { menu.remove(); menu = null; } }
+  function showMenu(anchor) {
+    closeMenu();
+    if (!creds || !creds.length) return;
+    const r = anchor.getBoundingClientRect();
+    menu = document.createElement('div');
+    menu.attachShadow({ mode: 'open' }).innerHTML = `<style>
+      .m{position:fixed;z-index:2147483647;min-width:${Math.max(220, r.width)}px;max-width:360px;padding:6px;border-radius:14px;font:13px "Segoe UI",Roboto,Arial,sans-serif;color:#f1f2ff;
+        background:linear-gradient(135deg,rgba(40,40,80,.9),rgba(16,16,38,.92));backdrop-filter:blur(24px) saturate(170%);border:1px solid rgba(255,255,255,.14);box-shadow:0 20px 40px -14px rgba(0,0,0,.7);animation:in .25s cubic-bezier(.34,1.56,.64,1)}
+      @keyframes in{from{opacity:0;transform:translateY(-4px)}}
+      .h{padding:4px 8px 6px;color:#a9abd6;font-size:11.5px}
+      button{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:10px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+      button:hover{background:rgba(255,255,255,.1)}
+      i{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:linear-gradient(135deg,#7c5cff,#22d3ee);font-style:normal;font-weight:600;flex:none}
+      small{display:block;color:#a9abd6;font-size:11.5px}</style>
+      <div class="m" style="left:${Math.round(r.left)}px;top:${Math.round(r.bottom + 6)}px"><div class="h">GlassBrowser jelszavak</div>${creds.map((c, k) => `<button data-k="${k}"><i>${(c.user || '?').slice(0, 1).toUpperCase()}</i><span>${(c.user || '(felhasználónév nélkül)').replace(/[<>&]/g, '')}<small>••••••••</small></span></button>`).join('')}</div>`;
+    menu.shadowRoot.querySelectorAll('button').forEach(b => b.addEventListener('mousedown', e => { e.preventDefault(); fill(creds[+b.dataset.k]); closeMenu(); }));
+    document.documentElement.appendChild(menu);
+  }
+  async function scan() {
+    const pws = pwFields(); if (!pws.length) return;
+    if (!asked) {
+      asked = true;
+      try { creds = await ipcRenderer.invoke('pw:get'); } catch { creds = []; }
+      // egyetlen találat: azonnal kitöltjük (ha a mezők még üresek)
+      if (creds.length === 1 && !pws[0].value) fill(creds[0]);
+    }
+  }
+  let t = null;
+  const later = () => { if (!t) t = setTimeout(() => { t = null; scan(); }, 250); };
+  addEventListener('DOMContentLoaded', () => { scan(); new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true }); });
+  addEventListener('load', later);
+  // fókuszkor a mentett fiókok listája
+  document.addEventListener('focusin', e => {
+    const el = e.target;
+    if (!(el instanceof HTMLInputElement) || !creds || !creds.length) return;
+    if (el.type === 'password' || pwFields().some(p => userFieldFor(p) === el)) showMenu(el);
+  }, true);
+  document.addEventListener('focusout', () => setTimeout(closeMenu, 120), true);
+  addEventListener('scroll', closeMenu, true);
+
+  // elküldéskor: a beírt adatok felajánlása mentésre (a fő folyamat a sikeres navigáció után kérdez)
+  const LAST = 'gb-pw-last-user';
+  function capture(form) {
+    const pws = pwFields().filter(p => !form || form.contains(p)).filter(p => p.value);
+    if (!pws.length) {
+      // azonosító-első bejelentkezés (pl. Google): a felhasználónév egy külön oldalon
+      const u = (form || document).querySelector('input[type=email],input[autocomplete~=username],input[name*=user i],input[name*=mail i],input[id*=identifier i]');
+      if (u && u.value && visible(u)) try { sessionStorage.setItem(LAST, u.value); } catch {}
+      return;
+    }
+    const pw = pws[pws.length - 1], uf = userFieldFor(pws[0]);
+    let user = uf && uf.value ? uf.value : '';
+    if (!user) try { user = sessionStorage.getItem(LAST) || ''; } catch {}
+    ipcRenderer.send('pw:offer', { user, pass: pw.value });
+  }
+  document.addEventListener('submit', e => capture(e.target), true);
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) capture(e.target.form); }, true);
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('button,input[type=submit],input[type=button],[role=button]');
+    if (b) capture(b.form || b.closest('form'));
+  }, true);
+})();

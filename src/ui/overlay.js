@@ -4,6 +4,8 @@ const $ = s => document.querySelector(s);
 const pop = $('#pop');
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const I = {
+  key: '<svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M16 7l2.5 2.5M14 9l2 2"/></svg>',
+  imp: '<svg viewBox="0 0 24 24"><path d="M12 3v11M7.5 9.5 12 14l4.5-4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>',
   search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>',
   history: '<svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4M12 8v4l3 2"/></svg>',
   bookmark: '<svg viewBox="0 0 24 24"><path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.6L12 16.7l-5.1 2.7 1-5.6-4.1-4 5.7-.8Z"/></svg>',
@@ -74,6 +76,7 @@ async function renderMenu(d) {
     '<div class="sep"></div>' +
     mi('history', 'Előzmények', 'page:history', 'Ctrl+H') + mi('dl', 'Letöltések', 'page:downloads', 'Ctrl+J') + mi('bookmark', 'Könyvjelzők', 'page:bookmarks', '') +
     mi('ext', 'Bővítmények', 'page:extensions', '') + mi('ext', 'Chrome Web Store', 'webstore', '') +
+    mi('key', 'Jelszavak', 'page:passwords', '') + mi('imp', 'Adatok importálása', 'page:import', '') +
     '<div class="sep"></div>' +
     `<div class="zoom-row"><span>Nagyítás</span><button class="zb" data-act="zoom-">${I.minus}</button><b>${z}%</b><button class="zb" data-act="zoom+">${I.plus}</button><button class="zb" data-act="fullscreen" title="Teljes képernyő (F11)">${I.full}</button></div>` +
     mi('find', 'Keresés az oldalon', 'find', 'Ctrl+F') + mi('print', 'Nyomtatás', 'print', 'Ctrl+P') +
@@ -150,6 +153,16 @@ function renderPerm(d) {
   place({ x: 80, y: 92 }, 360);
 }
 
+/* ---------- jelszó mentése ---------- */
+function renderPwSave(d) {
+  pop.className = 'pop glass show';
+  pop.innerHTML = `<div class="perm"><p><b>${d.update ? 'Frissíted a mentett jelszót?' : 'Mented a jelszót?'}</b><br><span class="pw-sub">${esc(d.host)}${d.user ? ' · ' + esc(d.user) : ''}</span></p>
+    <div class="row"><button class="btn ghost" id="pwNever">${d.update ? 'Nem' : 'Soha ezen az oldalon'}</button><button class="btn primary" id="pwSave">${d.update ? 'Frissítés' : 'Mentés'}</button></div></div>`;
+  $('#pwSave').onclick = () => gb.send('pw-answer', { act: 'save' });
+  $('#pwNever').onclick = () => gb.send('pw-answer', { act: d.update ? 'no' : 'never' });
+  place({ right: 14, y: 92 }, 340);
+}
+
 /* ---------- értesítés (pl. hiányzó GlassHub) ---------- */
 function renderNotice(d) {
   pop.className = 'pop glass show';
@@ -167,6 +180,7 @@ async function render(kind, data) {
   if (kind === 'shield') return renderShield(data);
   if (kind === 'downloads') return renderDownloads(data, await gb.invoke('downloads'));
   if (kind === 'perm') return renderPerm(data);
+  if (kind === 'pwsave') return renderPwSave(data);
   if (kind === 'notice') return renderNotice(data);
 }
 gb.on('popup', p => { W = p.w; H = p.h; render(p.kind, p.data); });

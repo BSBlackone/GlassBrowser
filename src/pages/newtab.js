@@ -53,4 +53,11 @@ function stats(n) {
   document.body.classList.toggle('no-fx', !data.effects);
   $('#q').placeholder = `Keresés: ${data.engine} vagy cím beírása`;
   render(); stats(data.blocked);
+  // első indításkor: adatok átvétele a régi böngészőből
+  if (data.offerImport) {
+    $('#impOffer').classList.remove('hidden');
+    if (data.offerImport.length) $('#ioSub').textContent = `Megtaláltam: ${data.offerImport.join(', ')}. Könyvjelzők, jelszavak, előzmények, bejelentkezések és bővítmények egy kattintással.`;
+    $('#ioGo').onclick = () => { glass.invoke('setSettings', { importOffered: true }); location.href = 'glass://import'; };
+    $('#ioX').onclick = () => { glass.invoke('setSettings', { importOffered: true }); $('#impOffer').remove(); };
+  }
 })();

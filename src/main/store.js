@@ -57,6 +57,7 @@ function init() {
       effects: true,
       perms: {}, // origin -> { media: true, geolocation: false, ... }
       blockedTotal: 0,
+      importOffered: false,
       savedBytes: 0,
       shortcuts: [
         { title: 'YouTube', url: 'https://www.youtube.com/' },

@@ -231,9 +231,11 @@ gb.on('popup-closed', ({ kind }) => { if (openKind === kind) setTimeout(() => { 
 let bookmarks = [];
 function renderBookmarks() {
   const bar = $('#bookmarks');
-  bar.classList.toggle('hidden', !settings.bookmarksBar || !bookmarks.length);
+  // a más böngészőből átvett, nem a könyvjelzősávon lévő könyvjelzők csak a Könyvjelzők oldalon látszanak
+  const onBar = bookmarks.filter(b => b.bar !== false).slice(0, 80);
+  bar.classList.toggle('hidden', !settings.bookmarksBar || !onBar.length);
   bar.innerHTML = '';
-  for (const b of bookmarks) {
+  for (const b of onBar) {
     const a = document.createElement('button'); a.className = 'bm'; a.title = `${b.title}\n${b.url}`;
     let host = ''; try { host = new URL(b.url).origin; } catch {}
     a.innerHTML = `<img src="${esc(host)}/favicon.ico" alt=""><span>${esc(b.title || b.url)}</span>`;

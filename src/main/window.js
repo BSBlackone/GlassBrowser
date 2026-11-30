@@ -194,7 +194,7 @@ class BrowserWin {
     this.win.on('unmaximize', () => this.ui('win-state', this.winState()));
     this.win.on('enter-full-screen', () => { this.ui('win-state', this.winState()); this.layout(); });
     this.win.on('leave-full-screen', () => { this.ui('win-state', this.winState()); this.layout(); });
-    this.win.on('blur', () => { if (this.popup && this.popup.kind !== 'perm') this.closePopup('blur'); });
+    this.win.on('blur', () => { if (this.popup && !['perm', 'pwsave'].includes(this.popup.kind)) this.closePopup('blur'); });
     this.win.on('focus', () => { BrowserWin.lastFocused = this; });
     this.win.on('close', () => { hooks.saveSession && hooks.saveSession(true, this); });
     this.win.on('closed', () => {
@@ -312,12 +312,13 @@ class BrowserWin {
   closePopup(why) {
     if (!this.popup) return;
     const k = this.popup.kind;
-    if (why === 'focus' && k === 'perm') return;
+    if (why === 'focus' && (k === 'perm' || k === 'pwsave')) return;
     this.popup = null;
     try { this.win.contentView.removeChildView(this.overlay); } catch {}
     this.ov('popup-close', {});
     this.ui('popup-closed', { kind: k });
     if (k === 'perm' && this.permResolve) { this.permResolve(null); this.permResolve = null; }
+    if (k === 'pwsave' && this.pwResolve) { this.pwResolve(null); this.pwResolve = null; }
   }
 
   sendTab(t) {

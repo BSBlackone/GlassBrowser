@@ -77,3 +77,11 @@ input[type=checkbox] { accent-color: var(--a1); width: 16px; height: 16px; }
 .about-card h2 { margin: 0; font-size: 26px; }
 .about-card h2 span { font-size: 15px; color: var(--muted); font-weight: 500; }
 @media (max-width: 820px) { .side { width: 64px; padding: 12px 6px; } .side-brand span, #nav a { font-size: 0; } #nav a { justify-content: center; padding: 11px; } .side-brand { justify-content: center; padding: 0 0 12px; } }
+.hi code.pw { font: 12.5px ui-monospace, Consolas, monospace; color: var(--muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+.hi .ib.ok { color: var(--ok, #34d399); }
+.bad { color: #fb7185; }
+#pForm .row { gap: 10px; }
+.hint a { color: var(--muted); }
+#iRes .li { align-items: flex-start; }
+#iRes .li span { flex: 0 0 190px; font-weight: 600; }
+#iRes .li small { flex: 1; text-align: right; line-height: 1.5; }

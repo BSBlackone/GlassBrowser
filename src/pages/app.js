@@ -6,7 +6,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const G = (n, a) => glass.invoke(n, a);
 const X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 const GLOBE = '<svg class="gi" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5Z"/></svg>';
-const TITLES = { settings: 'Beállítások', shield: 'GlassShield', privacy: 'Adatvédelem', speed: 'Teljesítmény', hub: 'YouTube és GlassHub', history: 'Előzmények', bookmarks: 'Könyvjelzők', downloads: 'Letöltések', extensions: 'Bővítmények', about: 'Névjegy' };
+const TITLES = { settings: 'Beállítások', shield: 'GlassShield', privacy: 'Adatvédelem', speed: 'Teljesítmény', hub: 'YouTube és GlassHub', history: 'Előzmények', bookmarks: 'Könyvjelzők', downloads: 'Letöltések', extensions: 'Bővítmények', passwords: 'Jelszavak', import: 'Adatok importálása', about: 'Névjegy' };
 let S = {};
 const loaded = {};
 
@@ -168,7 +168,78 @@ $('#updBtn').onclick = async () => { const u = await G('update'); if (u.status =
 async function loadHub() { const a = await G('about'); $('#hubState').textContent = a.hub ? 'Telepítve – a letöltés gomb működik ✓' : 'Nincs telepítve – a YouTube letöltéshez telepítsd a GlassHubot'; $('#hubGet').classList.toggle('hidden', !!a.hub); }
 $('#hubGet').onclick = () => G('hubGet');
 
-const LOAD = { settings: defState, shield: loadShield, privacy: loadPerms, history: () => loadHistory(true), bookmarks: loadBookmarks, downloads: loadDownloads, extensions: loadExt, about: loadAbout, hub: loadHub };
+/* ---------- jelszavak ---------- */
+let PW = [];
+const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+const COPY = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
+async function loadPasswords() { const r = await G('passwords'); PW = r.list; $('#pwEnc').textContent = r.encrypted ? 'a rendszer kulcstartójával titkosítva' : 'helyben (a rendszer titkosítása nem érhető el)'; renderPasswords(); }
+function renderPasswords() {
+  const q = $('#pq').value.toLowerCase();
+  const list = PW.filter(p => !q || p.site.includes(q) || (p.user || '').toLowerCase().includes(q));
+  $('#pList').innerHTML = list.length ? list.map(p => `<div class="hi" data-id="${esc(p.id)}">${favImg(p.origin)}<a href="${esc(p.origin)}" title="${esc(p.origin)}"><b>${esc(p.site)}</b><small>${esc(p.user || '(felhasználónév nélkül)')}</small></a><code class="pw">••••••••</code><button class="ib" data-a="show" title="Megjelenítés">${EYE}</button><button class="ib" data-a="copy" title="Jelszó másolása">${COPY}</button><button class="ib" data-a="rm" title="Törlés">${X}</button></div>`).join('')
+    : `<div class="empty">${PW.length ? 'Nincs találat' : 'Még nincs mentett jelszó. Importáld őket egy másik böngészőből az „Adatok importálása” oldalon.'}</div>`;
+}
+$('#pq').oninput = renderPasswords;
+$('#pList').addEventListener('click', async e => {
+  const b = e.target.closest('[data-a]'); if (!b) return;
+  const row = b.closest('.hi'), id = row.dataset.id;
+  if (b.dataset.a === 'rm') { if (confirm('Törlöd ezt a mentett jelszót?')) { PW = await G('pwRemove', id); renderPasswords(); } }
+  if (b.dataset.a === 'show') { const c = row.querySelector('.pw'); if (c.dataset.on) { c.textContent = '••••••••'; delete c.dataset.on; } else { c.textContent = await G('pwReveal', id); c.dataset.on = 1; } }
+  if (b.dataset.a === 'copy') { await navigator.clipboard.writeText(await G('pwReveal', id)).catch(() => {}); b.classList.add('ok'); setTimeout(() => b.classList.remove('ok'), 1200); }
+});
+$('#pAdd').onclick = () => $('#pForm').classList.toggle('hidden');
+$('#pfSave').onclick = async () => { try { PW = await G('pwAdd', { origin: $('#pfSite').value, user: $('#pfUser').value, pass: $('#pfPass').value }); $('#pfSite').value = $('#pfUser').value = $('#pfPass').value = ''; $('#pForm').classList.add('hidden'); renderPasswords(); } catch (err) { alert(String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); } };
+$('#pImport').onclick = async () => { const r = await G('importFile'); if (r) { showResult(r); loadPasswords(); } };
+$('#pExport').onclick = () => G('pwExport');
+$('#pNeverReset').onclick = async e => { e.preventDefault(); await G('pwClearNever'); e.target.textContent = 'Törölve ✓'; };
+
+/* ---------- importálás ---------- */
+let BR = [];
+const WHAT = { bookmarks: 'Könyvjelzők', history: 'Előzmények', passwords: 'Jelszavak', cookies: 'Sütik (bejelentkezések)', extensions: 'Bővítmények', settings: 'Kereső és indítás' };
+async function loadImport() {
+  BR = await G('importDetect');
+  $('#iHint').textContent = BR.length ? `${BR.length} böngészőt találtam ezen a gépen` : 'Nem találtam más böngészőt – fájlból még importálhatsz';
+  $('#iBrowser').innerHTML = BR.map(b => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('');
+  $('#iRun').disabled = !BR.length;
+  fillProfiles();
+}
+function fillProfiles() {
+  const b = BR.find(x => x.id === $('#iBrowser').value); if (!b) return;
+  $('#iProfile').innerHTML = b.profiles.map(p => `<option value="${esc(p.dir)}">${esc(p.name)}</option>`).join('');
+  $('#iProfRow').classList.toggle('hidden', b.profiles.length < 2);
+  const ext = $('#iWhat input[value=extensions]'); ext.disabled = b.kind === 'firefox'; if (b.kind === 'firefox') ext.checked = false;
+  const st = $('#iWhat input[value=settings]'); st.disabled = b.kind === 'firefox'; if (b.kind === 'firefox') st.checked = false;
+}
+$('#iBrowser').onchange = fillProfiles;
+function resText(k, r) {
+  if (!r.ok) return `<span class="bad">Nem sikerült: ${esc(r.error)}</span>`;
+  let t;
+  if (k === 'settings') t = r.count ? 'Átvéve ✓' : 'Nincs mit átvenni';
+  else if (!r.count && r.found) t = k === 'extensions' && r.failed === r.found ? '' : 'Már mind megvolt ✓';
+  else if (!r.count && !r.found) t = r.locked ? '' : 'Nem volt mit átvenni';
+  else t = `${r.count.toLocaleString('hu-HU')} átvéve ✓` + (r.found > r.count ? ` (${(r.found - r.count).toLocaleString('hu-HU')} már megvolt)` : '');
+  if (r.skipped) t += ` · ${r.skipped} már megvolt`;
+  const sep = () => (t ? ' · ' : '');
+  if (r.locked) t += sep() + `<span class="bad">${r.locked.toLocaleString('hu-HU')} nem olvasható (a Chrome új védelme miatt) – ${k === 'cookies' ? 'ezeken az oldalakon egyszer újra be kell jelentkezni' : 'exportáld a jelszavakat CSV-be a chrome://password-manager/settings oldalon, és azt importáld lent'}</span>`;
+  if (r.failed && k === 'extensions') t += sep() + `<span class="bad">${r.failed} nem települt${r.names && r.names.length ? ': ' + esc(r.names.join(', ')) : ''}</span>`;
+  return t;
+}
+function showResult(res) {
+  $('#iResult').classList.remove('hidden');
+  $('#iRes').innerHTML = Object.entries(res).map(([k, r]) => `<div class="li"><span>${esc(WHAT[k] || k)}</span><small>${resText(k, r)}</small></div>`).join('') || '<div class="empty">Nem volt kiválasztva semmi.</div>';
+}
+$('#iRun').onclick = async () => {
+  const what = $$('#iWhat input:checked').map(i => i.value);
+  const b = $('#iRun'); b.disabled = true; b.textContent = 'Importálás…';
+  try { showResult(await G('importRun', { browser: $('#iBrowser').value, profile: $('#iProfile').value, what })); }
+  catch (e) { showResult({ hiba: { ok: false, error: String(e.message || e) } }); }
+  b.disabled = false; b.textContent = 'Importálás';
+  loaded.bookmarks = loaded.history = loaded.passwords = loaded.extensions = false;
+};
+glass.on('import-progress', m => { const b = $('#iRun'); if (b.disabled) b.textContent = m.startsWith('extensions:') ? 'Bővítmény: ' + m.slice(11) : (WHAT[m] || m) + '…'; });
+$('#iFile').onclick = async () => { const r = await G('importFile'); if (r) { showResult(r); loaded.bookmarks = loaded.passwords = false; } };
+
+const LOAD = { passwords: loadPasswords, import: loadImport, settings: defState, shield: loadShield, privacy: loadPerms, history: () => loadHistory(true), bookmarks: loadBookmarks, downloads: loadDownloads, extensions: loadExt, about: loadAbout, hub: loadHub };
 (async () => {
   S = await G('settings');
   bindSettings();
