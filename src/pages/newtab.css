@@ -1,5 +1,6 @@
 .nt { min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 11vh 24px 40px; }
-.clock { font-size: clamp(64px, 10vw, 112px); font-weight: 200; letter-spacing: -3px; line-height: 1; font-variant-numeric: tabular-nums; background: linear-gradient(180deg, #fff, #c3c0ff); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 30px rgba(124,92,255,.35)); }
+@font-face { font-family: 'GB Round'; src: url('fonts/nunito.woff2') format('woff2'); font-weight: 200 1000; font-display: block; }
+.clock { font-family: 'GB Round', 'Segoe UI Variable Display', sans-serif; font-size: clamp(72px, 11vw, 128px); font-weight: 800; letter-spacing: -2px; line-height: 1; font-variant-numeric: tabular-nums; background: linear-gradient(180deg, #fff, #c3c0ff); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 30px rgba(124,92,255,.35)); }
 .greet { margin: 10px 0 34px; font-size: 17px; color: var(--muted); }
 .search { width: min(680px, 100%); height: 58px; display: flex; align-items: center; gap: 12px; padding: 0 8px 0 20px; border-radius: 20px; transition: box-shadow .35s var(--ease), border-color .3s; }
 .search:focus-within { border-color: rgba(124,92,255,.75); box-shadow: 0 0 0 4px rgba(124,92,255,.18), 0 30px 60px -20px rgba(124,92,255,.6); }
