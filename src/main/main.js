@@ -445,6 +445,8 @@ function shortcut(bw, input) {
   const c = IS_MAC ? input.meta : input.control, sh = input.shift, alt = input.alt, k = input.key, code = input.code;
   const t = bw.active;
   const go = (name, a) => { cmd(bw, name, a); return true; };
+  // Esc: kilépés a teljes képernyőből (lap vagy ablak), bármelyik rétegben is ragadt be
+  if (k === 'Escape' && !c && !sh && !alt && (bw.htmlFs || bw.win.isFullScreen())) return go('fullscreen');
   if (c && !alt) {
     if (code === 'KeyT') return sh ? go('reopen') : go('new-tab');
     if (code === 'KeyN') return go(sh ? 'new-incognito' : 'new-window');
@@ -574,7 +576,7 @@ function cmd(bw, name, a) {
     case 'print': if (wc) wc.print(); return;
     case 'view-source': if (t && /^https?:/.test(t.url)) bw.newTab({ url: 'view-source:' + t.url, opener: t.id }); return;
     case 'devtools': if (wc) wc.isDevToolsOpened() ? wc.closeDevTools() : wc.openDevTools({ mode: 'right' }); return;
-    case 'fullscreen': bw.win.setFullScreen(!bw.win.isFullScreen()); return;
+    case 'fullscreen': return bw.toggleFullscreen();
     case 'mute': { const tb = bw.get(a) || t; if (tb && tb.wc) { tb.muted = !tb.muted; tb.wc.setAudioMuted(tb.muted); bw.sendTab(tb); } return; }
     case 'pin': { const tb = bw.get(a); if (tb) { tb.pinned = !tb.pinned; const pins = bw.tabs.filter(x => x.pinned && x !== tb).length; bw.move(tb.id, tb.pinned ? pins : pins); bw.sendState(); } return; }
     case 'duplicate': { const tb = bw.get(a); if (tb) bw.newTab({ url: tb.url, index: bw.tabs.indexOf(tb) + 1 }); return; }

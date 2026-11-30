@@ -118,6 +118,12 @@ function setupIpc() {
       if (on && isYouTube(host(url))) {
         if (!out) out = { hide: [], script: '', exceptions: [], generichide: false, procedural: [] };
         out.script = YT_SCRIPT + '\n' + (out.script || '');
+        // A YouTube erősen dinamikus (SPA): a lap folyton épít/cserél DOM-ot. Az általános
+        // osztály/azonosító alapú kozmetikai figyelés (MutationObserver + IPC minden mutációnál)
+        // itt rengeteg CPU-t eszik betöltéskor, videóváltáskor, teljes képernyőre váltáskor,
+        // miközben a YT-hirdetéseket a fenti saját script + a domain-specifikus hide szabályok
+        // már kezelik. Ezért a YouTube-on kikapcsoljuk az általános figyelést (de a hide marad).
+        out.generichide = true;
       }
     } catch {}
     ev.returnValue = out;

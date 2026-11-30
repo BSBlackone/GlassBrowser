@@ -285,10 +285,33 @@ class BrowserWin {
   }
   setChromeHeight(h) { if (h > 0 && h !== this.chromeH) { this.chromeH = h; this.layout(); } }
   setHtmlFullscreen(on) {
+    if (this.htmlFs === on) { this.layout(); return; }
     this.htmlFs = on;
-    if (on && !this.win.isFullScreen()) { this.wasFs = false; this.win.setFullScreen(true); } else if (!on && this.wasFs === false) { this.win.setFullScreen(false); this.wasFs = undefined; }
+    if (on) {
+      // emlékezzünk, hogy a lap teljes képernyője előtt már natív teljes képernyőben voltunk-e
+      this.wasFs = this.win.isFullScreen();
+      if (!this.wasFs) setImmediate(() => { if (!this.win.isDestroyed() && this.htmlFs && !this.win.isFullScreen()) this.win.setFullScreen(true); });
+    } else {
+      const restore = this.wasFs === true; // csak akkor maradjunk natív teljes képernyőben, ha előtte is abban voltunk
+      this.wasFs = undefined;
+      if (!restore) setImmediate(() => { if (!this.win.isDestroyed() && !this.htmlFs && this.win.isFullScreen()) this.win.setFullScreen(false); });
+    }
     this.ui('win-state', this.winState());
     this.layout();
+  }
+  // F11 / Esc: biztos kilépés mindkét teljes-képernyő rétegből (lap + ablak)
+  exitFullscreen() {
+    const wc = this.active && this.active.wc;
+    this.wasFs = undefined;
+    if (this.htmlFs && wc && !wc.isDestroyed()) { try { wc.executeJavaScript('document.fullscreenElement && document.exitFullscreen()').catch(() => {}); } catch {} }
+    this.htmlFs = false;
+    if (this.win.isFullScreen()) this.win.setFullScreen(false);
+    this.ui('win-state', this.winState());
+    this.layout();
+  }
+  toggleFullscreen() {
+    if (this.htmlFs || this.win.isFullScreen()) this.exitFullscreen();
+    else this.win.setFullScreen(true);
   }
   layout() {
     const t = this.active; if (!t || !t.view || this.win.isDestroyed()) return;
