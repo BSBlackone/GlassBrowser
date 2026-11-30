@@ -83,7 +83,14 @@ function bump(wcId, url) {
 function wcOf(d) { const wc = d.webContents || (d.webContentsId && webContents.fromId(d.webContentsId)); return wc && !wc.isDestroyed() ? wc : null; }
 const TYPES = { subFrame: 'sub_frame', stylesheet: 'stylesheet', script: 'script', image: 'image', font: 'font', object: 'object', xhr: 'xmlhttprequest', ping: 'ping', cspReport: 'csp_report', media: 'media', webSocket: 'websocket', other: 'other' };
 
+// Tartalom-folyam CDN-ek (videó/hang szegmensek): ezeket SOHA nem blokkoljuk, és ki is hagyjuk a
+// szűrőmotorból. Lejátszáskor másodpercenként sok szegmens-kérés jön; ha mindegyiket a motoron
+// (JS↔natív, fő folyamat) átengednénk, az megakasztja a videót ("Megállásokat tapasztalsz") és
+// lelassítja a felületet (mozi mód, teljes képernyő, élő chat). Ezek tartalmat visznek, nem reklámot.
+const STREAM_HOSTS = /^https?:\/\/[^/?#]*(googlevideo\.com|\.c\.youtube\.com|ytimg\.l\.google\.com)[/:?#]/i;
+
 function onBeforeRequest(d, cb) {
+  if (STREAM_HOSTS.test(d.url)) return cb({});
   const e = S().adblock && d.resourceType !== 'mainFrame' && ensureEngine();
   if (!e || !/^(https?|wss?):/.test(d.url)) return cb({});
   const wc = wcOf(d);
