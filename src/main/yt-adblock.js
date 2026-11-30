@@ -95,23 +95,34 @@ const YT_SCRIPT = `(function(){
     };
   } catch(e){}
 
-  // 2) a mégis elinduló hirdetések átugrása / végigpörgetése + 3) sávok elrejtése
-  function act(){
+  // 2) a mégis elinduló hirdetések AZONNALI átugrása – hogy egy pillanatra se látszódjon.
+  //    FONTOS: csak akkor ugrunk a videó végére, ha a LEJÁTSZÓ tényleg reklám módban van
+  //    (#movie_player.ad-showing/ad-interrupting) – normál videót soha nem bántunk.
+  function skipAd(){
     try {
       var b = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button.ytp-ad-skip-button-modern');
       if (b) b.click();
-      // FONTOS: csak akkor ugorjunk a videó végére, ha a LEJÁTSZÓ tényleg reklámot játszik.
-      // Ezt kizárólag a #movie_player (.html5-video-player) ad-showing/ad-interrupting OSZTÁLYA
-      // jelzi megbízhatóan – a korábbi ".ytp-ad-player-overlay" normál videón is megvan, ezért
-      // tévesen a végére ugrott (fekete kép + playlist-lépkedés).
       var player = document.querySelector('#movie_player, .html5-video-player');
       if (player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))) {
         var v = player.querySelector('video.html5-main-video') || player.querySelector('video');
-        if (v && v.duration && isFinite(v.duration)) { try { v.currentTime = v.duration; } catch(e){} try { v.playbackRate = 16; v.muted = true; } catch(e){} }
+        if (v) { try { v.muted = true; v.playbackRate = 16; } catch(e){} try { if (v.duration && isFinite(v.duration)) v.currentTime = v.duration; } catch(e){} }
       }
     } catch(e){}
-    antiDetect();
   }
+
+  // a lejátszóra kötünk EGY könnyű figyelőt (csak az ő class-attribútumára), hogy a reklám
+  // megjelenését ne 250 ms múlva, hanem azonnal elkapjuk – így egy pillanatra se látszódjon
+  function hookPlayer(){
+    try {
+      var p = document.querySelector('#movie_player, .html5-video-player');
+      if (!p || p.__gbAdHook) return;
+      p.__gbAdHook = true;
+      skipAd();
+      new MutationObserver(skipAd).observe(p, { attributes: true, attributeFilter: ['class'] });
+    } catch(e){}
+  }
+
+  function act(){ skipAd(); hookPlayer(); antiDetect(); }
 
   // 4) a "hirdetésblokkolót észleltünk" (enforcement) felugró eltávolítása + lejátszás folytatása.
   //    A YouTube ezt akkor dobja fel, ha hiányolja a hirdetéseket; eltávolítjuk a párbeszédet és
@@ -139,9 +150,12 @@ const YT_SCRIPT = `(function(){
   setInterval(act, 250);
   document.addEventListener('DOMContentLoaded', act);
 
-  // elrejtő CSS a hirdetés-overlayekre (a lejátszó belső hirdetéseit a fenti kezeli)
+  // elrejtő CSS a hirdetés-overlayekre + ha mégis elindulna egy videóreklám, a lejátszó képét
+  //    azonnal elfeketítjük (amíg a skipAd átugorja), hogy a reklám egy pillanatra se látszódjon
   try {
-    var css = '.ytp-ad-overlay-container,.ytp-ad-overlay-slot,.ytp-ad-progress-list,#masthead-ad,ytd-promoted-sparkles-web-renderer,ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-banner-promo-renderer,ytd-statement-banner-renderer,ytd-display-ad-renderer,.ytd-companion-slot-renderer{display:none!important}';
+    var css = '.ytp-ad-overlay-container,.ytp-ad-overlay-slot,.ytp-ad-progress-list,#masthead-ad,ytd-promoted-sparkles-web-renderer,ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-banner-promo-renderer,ytd-statement-banner-renderer,ytd-display-ad-renderer,.ytd-companion-slot-renderer{display:none!important}'
+      + '.ad-showing video.html5-main-video,.ad-interrupting video.html5-main-video{visibility:hidden!important}'
+      + '.ad-showing .ytp-ad-module,.ad-interrupting .ytp-ad-module,.ad-showing .video-ads,.ad-interrupting .video-ads{opacity:0!important;pointer-events:none!important}';
     var s = document.createElement('style'); s.textContent = css;
     (document.head || document.documentElement).appendChild(s);
   } catch(e){}
