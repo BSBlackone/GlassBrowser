@@ -815,7 +815,20 @@ app.on('before-quit', () => { quitting = true; saveSession(true); store.flushAll
 app.on('window-all-closed', () => { if (!IS_MAC) app.quit(); });
 app.on('activate', () => { if (!windows.size) new BrowserWin({}); });
 
+// Windows: legyen Start menü parancsikon (a Windows keresés ebből találja meg), a helyes AppUserModelID-val
+function ensureStartMenuShortcut() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  try {
+    const lnk = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'GlassBrowser.lnk');
+    const want = { target: process.execPath, cwd: path.dirname(process.execPath), icon: process.execPath, iconIndex: 0, appUserModelId: 'app.glassbrowser', description: 'GlassBrowser' };
+    let ok = false;
+    try { const cur = shell.readShortcutLink(lnk); ok = cur.target.toLowerCase() === want.target.toLowerCase() && cur.appUserModelId === want.appUserModelId; } catch {}
+    if (!ok) shell.writeShortcutLink(lnk, fs.existsSync(lnk) ? 'replace' : 'create', want);
+  } catch (e) { console.error('Start menü parancsikon', e.message); }
+}
+
 app.whenReady().then(() => {
+  ensureStartMenuShortcut();
   app.userAgentFallback = cleanUA(app.userAgentFallback);
   nativeTheme.themeSource = 'dark';
   store.init();

@@ -174,7 +174,7 @@ class BrowserWin {
       trafficLightPosition: { x: 14, y: 13 },
       backgroundColor: incognito ? '#0b0614' : '#07071a',
       title: 'GlassBrowser',
-      icon: path.join(__dirname, '..', '..', 'build', 'icon.png'),
+      icon: path.join(__dirname, '..', 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
       webPreferences: {
         preload: path.join(PRELOAD, 'ui.js'),
         contextIsolation: true,
