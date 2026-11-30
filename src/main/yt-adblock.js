@@ -10,7 +10,7 @@
 // FONTOS: ez a fv. a lap FŐ világában fut, string formában injektáljuk. Legyen önállóan futtatható.
 const YT_SCRIPT = `(function(){
   if (window.__gbYtAd) return; window.__gbYtAd = true;
-  var AD_KEYS = ['adPlacements','playerAds','adSlots','adBreakHeartbeatParams'];
+  var AD_KEYS = ['adPlacements','playerAds','adSlots','adBreakHeartbeatParams','adBreakServiceEndpoint','importantForAds'];
   function clean(o, depth){
     if (!o || typeof o !== 'object' || depth > 6) return o;
     if (Array.isArray(o)) { for (var i=0;i<o.length;i++) clean(o[i], depth+1); return o; }
@@ -100,10 +100,14 @@ const YT_SCRIPT = `(function(){
     try {
       var b = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button.ytp-ad-skip-button-modern');
       if (b) b.click();
-      var showing = document.querySelector('.ad-showing, .ad-interrupting, .ytp-ad-player-overlay');
-      if (showing) {
-        var v = document.querySelector('video.html5-main-video, video');
-        if (v) { try { if (v.duration && isFinite(v.duration)) v.currentTime = v.duration; } catch(e){} try { v.playbackRate = 16; v.muted = true; } catch(e){} }
+      // FONTOS: csak akkor ugorjunk a videó végére, ha a LEJÁTSZÓ tényleg reklámot játszik.
+      // Ezt kizárólag a #movie_player (.html5-video-player) ad-showing/ad-interrupting OSZTÁLYA
+      // jelzi megbízhatóan – a korábbi ".ytp-ad-player-overlay" normál videón is megvan, ezért
+      // tévesen a végére ugrott (fekete kép + playlist-lépkedés).
+      var player = document.querySelector('#movie_player, .html5-video-player');
+      if (player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))) {
+        var v = player.querySelector('video.html5-main-video') || player.querySelector('video');
+        if (v && v.duration && isFinite(v.duration)) { try { v.currentTime = v.duration; } catch(e){} try { v.playbackRate = 16; v.muted = true; } catch(e){} }
       }
     } catch(e){}
     antiDetect();
@@ -114,18 +118,18 @@ const YT_SCRIPT = `(function(){
   //    a sötét hátteret, majd folytatjuk a videót. Csak az enforcement-popupot bántjuk, mást nem.
   function antiDetect(){
     try {
-      var enf = document.querySelector('ytd-enforcement-message-view-model, .ytd-enforcement-message-view-model, tp-yt-paper-dialog[role="alertdialog"]');
+      // KIZÁRÓLAG a konkrét enforcement-renderert célozzuk (más dialógusokat nem bántunk)
+      var enf = document.querySelector('ytd-enforcement-message-view-model, .ytd-enforcement-message-view-model');
       if (!enf) return;
-      // a teljes popup-tartalom és a dialógus eltávolítása
-      var dlg = enf.closest('ytd-popup-container, tp-yt-paper-dialog, ytd-enforcement-message-view-model') || enf;
+      var dlg = enf.closest('tp-yt-paper-dialog, ytd-popup-container') || enf;
       if (dlg && dlg.remove) dlg.remove(); else if (enf.remove) enf.remove();
       var bd = document.querySelector('tp-yt-iron-overlay-backdrop');
       if (bd && bd.remove) bd.remove();
       // a YouTube olykor a <html>/<body> görgetését is letiltja a popuphoz – oldjuk fel
       try { document.documentElement.style.overflow=''; document.body.style.overflow=''; } catch(e){}
-      // a lejátszó szüneteltetett / üres állapotának feloldása
+      // a lejátszó szüneteltetett állapotának feloldása (a némítást NEM piszkáljuk)
       var v = document.querySelector('video.html5-main-video, video');
-      if (v) { try { v.muted = false; } catch(e){} if (v.paused) { try { var r = v.play(); if (r && r.catch) r.catch(function(){}); } catch(e){} } }
+      if (v && v.paused) { try { var r = v.play(); if (r && r.catch) r.catch(function(){}); } catch(e){} }
     } catch(e){}
   }
 
