@@ -106,7 +106,32 @@ const YT_SCRIPT = `(function(){
         if (v) { try { if (v.duration && isFinite(v.duration)) v.currentTime = v.duration; } catch(e){} try { v.playbackRate = 16; v.muted = true; } catch(e){} }
       }
     } catch(e){}
+    antiDetect();
   }
+
+  // 4) a "hirdetésblokkolót észleltünk" (enforcement) felugró eltávolítása + lejátszás folytatása.
+  //    A YouTube ezt akkor dobja fel, ha hiányolja a hirdetéseket; eltávolítjuk a párbeszédet és
+  //    a sötét hátteret, majd folytatjuk a videót. Csak az enforcement-popupot bántjuk, mást nem.
+  function antiDetect(){
+    try {
+      var enf = document.querySelector('ytd-enforcement-message-view-model, .ytd-enforcement-message-view-model, tp-yt-paper-dialog[role="alertdialog"]');
+      if (!enf) return;
+      // a teljes popup-tartalom és a dialógus eltávolítása
+      var dlg = enf.closest('ytd-popup-container, tp-yt-paper-dialog, ytd-enforcement-message-view-model') || enf;
+      if (dlg && dlg.remove) dlg.remove(); else if (enf.remove) enf.remove();
+      var bd = document.querySelector('tp-yt-iron-overlay-backdrop');
+      if (bd && bd.remove) bd.remove();
+      // a YouTube olykor a <html>/<body> görgetését is letiltja a popuphoz – oldjuk fel
+      try { document.documentElement.style.overflow=''; document.body.style.overflow=''; } catch(e){}
+      // a lejátszó szüneteltetett / üres állapotának feloldása
+      var v = document.querySelector('video.html5-main-video, video');
+      if (v) { try { v.muted = false; } catch(e){} if (v.paused) { try { var r = v.play(); if (r && r.catch) r.catch(function(){}); } catch(e){} } }
+    } catch(e){}
+  }
+
+  // A 250 ms-es időzítő kezeli a hirdetés-átugrást ÉS az enforcement-popup eltávolítását is –
+  // ez olcsó (néhány querySelector), és nem kell hozzá az egész DOM-ot figyelő MutationObserver,
+  // így a YouTube gyors marad (nem hozzuk vissza az 1.1.16-ban megszüntetett lassulást).
   setInterval(act, 250);
   document.addEventListener('DOMContentLoaded', act);
 
