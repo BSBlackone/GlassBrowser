@@ -142,8 +142,13 @@ glass.on('downloads', l => { DL = l; if (loaded.downloads) renderDownloads(); })
 
 /* ---------- bővítmények ---------- */
 function renderExt(list) {
-  $('#eList').innerHTML = list.length ? list.map(x => `<div class="ext glass">${x.icon ? `<img src="${esc(x.icon)}" alt="" onerror="this.style.visibility='hidden'">` : '<div class="gi">⧉</div>'}<div><b>${esc(x.name)}</b><small>v${esc(x.version)} · ${esc(x.id)}</small><p>${esc(x.description)}</p></div><button class="ib" data-id="${esc(x.id)}" title="Eltávolítás">${X}</button></div>`).join('') : '<div class="empty glass card">Még nincs bővítmény telepítve. Nyisd meg a Chrome Web Store-t, és telepíts egyet!</div>';
-  $('#eList').querySelectorAll('[data-id]').forEach(b => b.onclick = async () => { if (confirm('Eltávolítod ezt a bővítményt?')) renderExt(await G('extRemove', b.dataset.id)); });
+  $('#eList').innerHTML = list.length ? list.map(x => `<div class="ext glass${x.enabled === false ? ' off' : ''}" data-ext="${esc(x.id)}"><div class="eico"><img src="${esc(x.icon)}" alt=""><span class="gi">${esc((x.name || '?').charAt(0).toUpperCase())}</span></div><div><b>${esc(x.name)}</b><small>v${esc(x.version)} · ${esc(x.id)}</small><p>${esc(x.description)}</p></div><div class="eact"><label class="switch" title="${x.enabled === false ? 'Bekapcsolás' : 'Kikapcsolás'}"><input type="checkbox" data-tog ${x.enabled === false ? '' : 'checked'}><span class="track"><span class="knob"></span></span></label><button class="ib" data-rm title="Eltávolítás">${X}</button></div></div>`).join('') : '<div class="empty glass card">Még nincs bővítmény telepítve. Nyisd meg a Chrome Web Store-t, és telepíts egyet!</div>';
+  $('#eList').querySelectorAll('.ext').forEach(card => {
+    const id = card.dataset.ext, img = card.querySelector('img');
+    img.onload = () => card.querySelector('.eico').classList.add('ok');
+    card.querySelector('[data-rm]').onclick = async () => { if (confirm('Eltávolítod ezt a bővítményt?')) renderExt(await G('extRemove', id)); };
+    card.querySelector('[data-tog]').onchange = async e => { e.target.disabled = true; try { renderExt(await G('extToggle', { id, on: e.target.checked })); } catch (err) { e.target.checked = !e.target.checked; e.target.disabled = false; alert('Nem sikerült: ' + String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); } };
+  });
 }
 async function loadExt() { renderExt(await G('extensions')); }
 $('#eUnpacked').onclick = async () => renderExt(await G('extLoadUnpacked'));

@@ -126,6 +126,11 @@ function glassProtocol(req) {
   // webes oldalak nem tölthetik be / ágyazhatják be a belső oldalakat
   const ref = req.headers.get('referer') || '';
   if (ref && !ref.startsWith('glass:')) return new Response('Tiltott', { status: 403 });
+  if (u.host === 'ext-icon') {
+    const f = extIconFile(decodeURIComponent(u.pathname.slice(1)));
+    if (!f) return new Response('', { status: 404 });
+    return net.fetch(pathToFileURL(f).href).catch(() => new Response('', { status: 404 }));
+  }
   const root = path.join(__dirname, '..');
   let file;
   if (u.pathname === '/' || u.pathname === '') file = path.join(root, 'pages', PAGES[u.host] || 'newtab.html');
@@ -276,17 +281,69 @@ function setupExtensions() {
     });
     ElectronChromeExtensions.handleCRXProtocol(session.defaultSession);
     const { installChromeWebStore } = require('electron-chrome-web-store');
-    installChromeWebStore({ session: ses, allowUnpackedExtensions: true }).then(() => broadcastUI('extensions-changed', {})).catch(e => console.warn('web store', e.message));
+    installChromeWebStore({ session: ses, allowUnpackedExtensions: true, loadExtensions: false }).then(() => loadExtensions(ses)).then(() => broadcastUI('extensions-changed', {})).catch(e => console.warn('web store', e.message));
   } catch (e) { console.error('bővítmények:', e); }
 }
-function extList() {
-  const ses = sessionFor(false), se = ses.extensions || ses;
-  return se.getAllExtensions().map(x => ({ id: x.id, name: x.name, version: x.version, path: x.path, description: (x.manifest && x.manifest.description) || '', icon: iconOf(x) }));
+const EXT_DIR = () => path.join(app.getPath('userData'), 'Extensions');
+const extDisabled = () => { const st = store.get().settings; if (!st.data.extDisabled || typeof st.data.extDisabled !== 'object') st.data.extDisabled = {}; return st.data.extDisabled; };
+// a telepített bővítmények betöltése (Extensions/<id>/<verzió> vagy Extensions/<mappa>), a kikapcsoltak kihagyásával
+async function loadExtensions(ses) {
+  const se = ses.extensions || ses, root = EXT_DIR(), found = [];
+  const hasManifest = d => fs.existsSync(path.join(d, 'manifest.json'));
+  let top = []; try { top = fs.readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory()); } catch { return; }
+  for (const e of top) {
+    const d = path.join(root, e.name);
+    if (hasManifest(d)) { found.push(d); continue; }
+    // több verzió: a legújabb
+    let vers = []; try { vers = fs.readdirSync(d, { withFileTypes: true }).filter(x => x.isDirectory() && hasManifest(path.join(d, x.name))).map(x => x.name); } catch {}
+    vers.sort((a, b) => { const pa = a.split(/[._]/).map(Number), pb = b.split(/[._]/).map(Number); for (let i = 0; i < Math.max(pa.length, pb.length); i++) { const x = (pa[i] || 0) - (pb[i] || 0); if (x) return x; } return 0; });
+    if (vers.length) found.push(path.join(d, vers[vers.length - 1]));
+  }
+  const off = extDisabled();
+  for (const d of found) {
+    try {
+      const x = await se.loadExtension(d, { allowFileAccess: true });
+      if (off[x.id]) { se.removeExtension(x.id); off[x.id] = extInfo(x); continue; }
+      if (x.manifest.manifest_version === 3 && x.manifest.background && x.manifest.background.service_worker) {
+        await ses.serviceWorkers.startWorkerForScope(`chrome-extension://${x.id}`).catch(() => {});
+      }
+    } catch (e) { console.warn('bővítmény betöltése', d, e.message); }
+  }
 }
-function iconOf(x) {
-  const icons = (x.manifest && x.manifest.icons) || {};
-  const k = Object.keys(icons).sort((a, b) => b - a)[0];
-  return k ? `crx://extension-icon/${x.id}/${k}/2` : null;
+function extInfo(x) { return { id: x.id, name: x.name, version: x.version, path: x.path, description: (x.manifest && x.manifest.description) || '' }; }
+function extList() {
+  const ses = sessionFor(false), se = ses.extensions || ses, off = extDisabled();
+  const on = se.getAllExtensions().filter(x => !off[x.id]).map(x => ({ ...extInfo(x), enabled: true }));
+  const dis = Object.values(off).filter(x => x && x.id && !on.some(o => o.id === x.id)).map(x => ({ ...x, enabled: false }));
+  return [...on, ...dis].map(x => ({ ...x, icon: `glass://ext-icon/${x.id}` })).sort((a, b) => a.name.localeCompare(b.name, 'hu'));
+}
+// a bővítmény saját ikonja a manifestből (a legnagyobb), ha nincs, a gomb ikonja
+function extIconFile(id) {
+  const ses = sessionFor(false), se = ses.extensions || ses;
+  const x = se.getExtension(id) || extDisabled()[id]; if (!x || !x.path) return null;
+  let m = x.manifest; if (!m) { try { m = JSON.parse(fs.readFileSync(path.join(x.path, 'manifest.json'), 'utf8')); } catch { return null; } }
+  const act = m.action || m.browser_action || {};
+  const sets = [m.icons, typeof act.default_icon === 'object' ? act.default_icon : null].filter(Boolean);
+  for (const set of sets) {
+    const k = Object.keys(set).sort((a, b) => b - a)[0];
+    if (k) { const f = path.resolve(x.path, String(set[k]).replace(/^\//, '')); if (f.startsWith(path.resolve(x.path)) && fs.existsSync(f)) return f; }
+  }
+  if (typeof act.default_icon === 'string') { const f = path.resolve(x.path, act.default_icon.replace(/^\//, '')); if (f.startsWith(path.resolve(x.path)) && fs.existsSync(f)) return f; }
+  return null;
+}
+async function extToggle(id, on) {
+  const ses = sessionFor(false), se = ses.extensions || ses, off = extDisabled(), st = store.get().settings;
+  if (on) {
+    const info = off[id]; delete off[id]; st.save();
+    if (info && info.path && !se.getExtension(id)) {
+      const x = await se.loadExtension(info.path, { allowFileAccess: true });
+      if (x.manifest.manifest_version === 3 && x.manifest.background && x.manifest.background.service_worker) await ses.serviceWorkers.startWorkerForScope(`chrome-extension://${x.id}`).catch(() => {});
+    }
+  } else {
+    const x = se.getExtension(id); if (x) { off[id] = extInfo(x); se.removeExtension(id); } st.save();
+  }
+  broadcastUI('extensions-changed', {});
+  return extList();
 }
 
 /* ---------- jobb klikkes menü ---------- */
@@ -606,7 +663,17 @@ const pageApi = {
   downloadsClear: () => { const s = store.get().downloads; s.data = s.data.filter(d => d.state === 'progressing'); s.save(); dlBroadcast(); },
   pickDir: async () => { const r = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; },
   extensions: () => extList(),
-  extRemove: async (id) => { const { uninstallExtension } = require('electron-chrome-web-store'); try { await uninstallExtension(id, { session: sessionFor(false) }); } catch { const ses = sessionFor(false); (ses.extensions || ses).removeExtension(id); } broadcastUI('extensions-changed', {}); return extList(); },
+  extRemove: async (id) => {
+    const ses = sessionFor(false), se = ses.extensions || ses, off = extDisabled();
+    const x = se.getExtension(id) || off[id], p = x && x.path;
+    const { uninstallExtension } = require('electron-chrome-web-store');
+    try { await uninstallExtension(id, { session: ses }); } catch { try { se.removeExtension(id); } catch {} }
+    // kicsomagolt bővítmény (Extensions/unpacked-…): a saját mappája
+    if (p) { const rel = path.relative(EXT_DIR(), p); if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) { const topDir = path.join(EXT_DIR(), rel.split(path.sep)[0]); if (fs.existsSync(topDir)) fs.rmSync(topDir, { recursive: true, force: true }); } }
+    if (off[id]) { delete off[id]; store.get().settings.save(); }
+    broadcastUI('extensions-changed', {}); return extList();
+  },
+  extToggle: ({ id, on }) => extToggle(id, !!on),
   extLoadUnpacked: async () => {
     const r = await dialog.showOpenDialog({ properties: ['openDirectory'], title: 'Kicsomagolt bővítmény mappája' });
     if (r.canceled) return extList();

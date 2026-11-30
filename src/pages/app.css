@@ -95,3 +95,15 @@ input[type=checkbox] { accent-color: var(--a1); width: 16px; height: 16px; }
 .steps code, #iPwExp code { background: rgba(255,255,255,.08); padding: 1px 6px; border-radius: 6px; font-size: 12px; user-select: all; }
 .spin { display: inline-block; width: 10px; height: 10px; border: 2px solid rgba(255,255,255,.25); border-top-color: #a78bfa; border-radius: 50%; vertical-align: -1px; margin-right: 6px; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* bővítmények: ikon + ki/be kapcsoló */
+.ext .eico { flex: none; width: 42px; height: 42px; position: relative; }
+.ext .eico img { position: absolute; inset: 0; width: 42px; height: 42px; object-fit: contain; border-radius: 10px; opacity: 0; transition: opacity .25s; }
+.ext .eico.ok img { opacity: 1; }
+.ext .eico .gi { position: absolute; inset: 0; font-weight: 700; font-size: 18px; transition: opacity .25s; }
+.ext .eico.ok .gi { opacity: 0; }
+.ext .eact { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.ext .eact .switch { display: inline-flex; cursor: pointer; }
+.ext .eact .switch input { position: absolute; opacity: 0; pointer-events: none; }
+.ext.off { opacity: .55; }
+.ext.off .eico { filter: grayscale(1); }
+.ext.off:hover { opacity: .8; }

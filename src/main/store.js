@@ -58,6 +58,7 @@ function init() {
       perms: {}, // origin -> { media: true, geolocation: false, ... }
       blockedTotal: 0,
       importOffered: false,
+      extDisabled: {}, // kikapcsolt bővítmények: id -> { name, version, path, description }
       extPinned: null, // a felső sávra kitűzött bővítmények (null: még nem állította be → mind)
       savedBytes: 0,
       shortcuts: [
