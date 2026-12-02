@@ -4,9 +4,11 @@ body.incog { --bg: #0b0614; }
 body.incog .b1 { background: radial-gradient(circle, #5b21b6 0, transparent 65%); }
 body.incog .b2 { background: radial-gradient(circle, #312e81 0, transparent 65%); }
 body.incog .b3 { background: radial-gradient(circle, #831843 0, transparent 65%); }
-/* a háttér-aurora csak lassan mozog (vagy áll), hogy ne egye a GPU-t böngészés közben */
+/* a háttér-aurora ÁLL: a 80px-es elmosás egy folyamatosan mozgó rétegen minden képkockában újra
+   kiszámolódott (60 fps), ami videónézés közben is ~10-15% processzort evett. Állóképként a Chromium
+   egyszer rajzolja ki, utána nincs költsége – a megjelenés gyakorlatilag ugyanaz. */
 .chrome-body .aurora { opacity: .7; }
-.chrome-body .blob { animation-duration: 60s; }
+.chrome-body .blob { animation: none !important; }
 body.no-fx .blob { animation: none; }
 body.html-fs .chrome { display: none; }
 
@@ -126,7 +128,7 @@ body.loading .omni-glow { opacity: 1; width: 70%; transition: width 6s cubic-bez
 #dlBtn.bounce svg:first-child { animation: dlb .8s var(--spring); }
 @keyframes dlb { 30% { transform: translateY(5px); } 60% { transform: translateY(-2px); } }
 #dlBtn.hide { display: none; }
-.upd-dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); animation: pulse-ok 2s infinite; }
+.upd-dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); animation: pulse-ok 2s 3; } /* 3x pulzál, aztán áll (ne rajzoljon folyamatosan) */
 
 /* ---------- könyvjelzősáv ---------- */
 .bookmarks { height: 30px; display: flex; align-items: center; gap: 2px; padding: 0 12px 4px; overflow: hidden; }
