@@ -131,7 +131,25 @@ const YT_SCRIPT = `(function(){
     } catch(e){}
   }
 
-  function act(){ skipAd(); hookPlayer(); antiDetect(); }
+  function act(){ skipAd(); hookPlayer(); antiDetect(); hideToast(); }
+
+  // 5) a „Megszakításokat tapasztalsz?" (Experiencing interruptions?) felugró a bal alsó sarokban –
+  //    csak ezt az egy üzenetet rejtjük el (a többi értesítés, pl. „Mentve a lejátszási listába" marad)
+  var TOAST_RE = /megszak[ií]t[aá]s|experiencing interruptions|interruptions\?|unterbrechungen|interruzioni|interruptions/i;
+  function hideToast(){
+    try {
+      var ts = document.querySelectorAll('tp-yt-paper-toast, yt-notification-action-renderer');
+      for (var i = 0; i < ts.length; i++) {
+        var t = ts[i];
+        if (t.__gbHidden || !TOAST_RE.test(t.textContent || '')) continue;
+        var box = t.closest('tp-yt-paper-toast') || t;
+        box.style.setProperty('display', 'none', 'important');
+        box.__gbHidden = true;
+        // ha később más szöveggel újrahasználja a YouTube ugyanazt a dobozt, újra látható legyen
+        (function(b){ new MutationObserver(function(_, o){ if (!TOAST_RE.test(b.textContent || '')) { b.style.removeProperty('display'); b.__gbHidden = false; o.disconnect(); } }).observe(b, { childList: true, subtree: true, characterData: true }); })(box);
+      }
+    } catch(e){}
+  }
 
   // 4) a "hirdetésblokkolót észleltünk" (enforcement) felugró eltávolítása + lejátszás folytatása.
   //    A YouTube ezt akkor dobja fel, ha hiányolja a hirdetéseket; eltávolítjuk a párbeszédet és
