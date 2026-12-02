@@ -4,7 +4,6 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const ICON_GLOBE = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5Z"/></svg>';
 const ICON_GLASS = '<svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.1 8.2 7.5 9.5 4.4-1.3 7.5-4.9 7.5-9.5V6Z"/></svg>';
-const ICON_SLEEP = '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>';
 
 document.body.classList.toggle('mac', gb.platform === 'darwin');
 document.body.classList.toggle('incog', gb.incognito);
@@ -19,7 +18,7 @@ new ResizeObserver(() => gb.send('chrome-height', Math.round(chrome.getBoundingC
 
 /* ---------- fülek ---------- */
 function tabHtml() {
-  return `<span class="t-ico"><i class="spin"></i></span><span class="t-title"></span>
+  return `<span class="t-ico"><i class="spin"></i><i class="t-zz"><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></i></span><span class="t-title"></span>
     <button class="t-audio" title="Némítás"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10Z"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="x" d="m17 10 4 4m0-4-4 4"/></svg></button>
     <button class="t-close" title="Bezárás (Ctrl+W)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
 }
@@ -42,15 +41,15 @@ function renderTab(t) {
   el.classList.toggle('muted', !!t.muted);
   el.classList.toggle('pinned', !!t.pinned);
   el.classList.toggle('sleeping', !!t.sleeping);
-  el.title = t.title + (t.sleeping ? ' (alszik)' : '');
+  el.title = t.title + (t.sleeping ? '\n💤 Alszik – nem használ memóriát. Kattints rá a felébresztéshez.' : '');
   const title = el.querySelector('.t-title'); if (title.textContent !== t.title) title.textContent = t.title;
   const ico = el.querySelector('.t-ico');
-  const want = t.favicon ? 'f:' + t.favicon : t.internal ? 'glass' : t.sleeping ? 'sleep' : 'globe';
+  const want = t.favicon ? 'f:' + t.favicon : t.internal ? 'glass' : 'globe';
   if (ico.dataset.k !== want) {
     ico.dataset.k = want;
-    ico.querySelectorAll('img,svg').forEach(n => n.remove());
+    ico.querySelectorAll(':scope > img, :scope > svg').forEach(n => n.remove());
     if (t.favicon) { const img = new Image(); img.src = t.favicon; img.onerror = () => { img.replaceWith(Object.assign(document.createElement('span'), { innerHTML: ICON_GLOBE }).firstChild); }; ico.appendChild(img); }
-    else ico.insertAdjacentHTML('beforeend', t.internal ? ICON_GLASS : t.sleeping ? ICON_SLEEP : ICON_GLOBE);
+    else ico.insertAdjacentHTML('beforeend', t.internal ? ICON_GLASS : ICON_GLOBE);
   }
   return el;
 }
