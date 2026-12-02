@@ -22,7 +22,35 @@ const { ipcRenderer, webFrame } = require('electron');
     }
   };
   css(r.hide);
+  if (r.yt && isMain) ytGuard();
   const onReady = fn => { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn, { once: true }); else fn(); };
+
+  /* ---------- YouTube reklám: némítás + valódi kattintás a „Reklám átugrása” gombra ----------
+     A preload elszigetelt világából fut (független a lap fő világában futó scripttől), így akkor is
+     működik, ha a YouTube a fő világbeli részt kijátssza. A YouTube a JS-ből küldött click()-et
+     nem fogadja el (isTrusted), ezért a gomb helyét elküldjük, és a fő folyamat valódi egérkattintást
+     küld oda. A videó idejéhez/sebességéhez NEM nyúlunk (az korábban törést okozott). */
+  function ytGuard() {
+    const SKIP = '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, [id^="skip-button"] button, button[id^="skip-button"], .ytp-ad-skip-button-slot button';
+    let muted = null;
+    const tick = () => {
+      try {
+        const p = document.querySelector('#movie_player, .html5-video-player');
+        if (!p) return;
+        const ad = p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting');
+        const v = p.querySelector('video.html5-main-video') || p.querySelector('video');
+        if (ad) {
+          if (v && !v.muted) { v.muted = true; muted = v; }
+          const b = [...p.querySelectorAll(SKIP)].find(e => { const rc = e.getBoundingClientRect(); return rc.width > 4 && rc.height > 4 && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none'; });
+          if (b) {
+            const rc = b.getBoundingClientRect(), z = webFrame.getZoomFactor() || 1;
+            ipcRenderer.send('gb-yt-skip', (rc.left + rc.width / 2) * z, (rc.top + rc.height / 2) * z);
+          }
+        } else if (muted) { try { muted.muted = false; } catch {} muted = null; }
+      } catch {}
+    };
+    setInterval(tick, 250);
+  }
 
   /* ---------- procedurális szabályok (uBO/Brave szintaxis, az adblock-rust JSON formájában) ---------- */
   const proc = [];
