@@ -40,7 +40,7 @@ async function limited(url) {
     const r = await build(limited, { cookies });
     if (!r.lists) throw new Error('egyetlen szűrőlistát sem sikerült letölteni');
     fs.writeFileSync(path.join(out, `engine-${name}.dat`), r.data);
-    console.log(name, `${r.lists}/${r.total} lista,`, (r.data.length / 1048576).toFixed(1) + ' MB');
+    console.log(name, `${r.lists}/${r.total} lista, ${r.scriptlets} uBO scriptlet,`, (r.data.length / 1048576).toFixed(1) + ' MB');
     if (r.resources) fs.writeFileSync(path.join(out, 'resources.json'), r.resources);
   }
   // a Brave követő-átirányító listája (debounce) – az első indításkor is legyen

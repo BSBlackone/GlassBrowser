@@ -1,6 +1,6 @@
 {
   "name": "glassbrowser",
-  "version": "1.1.28",
+  "version": "1.1.29",
   "description": "GlassBrowser – gyors, üveg stílusú böngésző Brave-féle hirdetésblokkolóval és Chrome bővítményekkel",
   "main": "src/main/main.js",
   "scripts": {
@@ -21,6 +21,7 @@
   },
   "homepage": "https://github.com/bsblackone/glassbrowser#readme",
   "dependencies": {
+    "acorn": "^8.19.0",
     "adblock-rs": "^0.13.6",
     "electron-chrome-extensions": "^4.10.0",
     "electron-chrome-web-store": "^0.13.0",

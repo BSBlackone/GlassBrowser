@@ -101,8 +101,10 @@ const YT_SCRIPT = `(function(){
   //    kép + playlist-skip). A reklámokat elsősorban a válasz-szűrés (adPlacements stb.) blokkolja.
   function skipAd(){
     try {
+      // legfeljebb fél másodpercenként (a kattintás osztályváltást okozhat → a figyelő újra hívna → végtelen kör)
       var b = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button.ytp-ad-skip-button-modern');
-      if (b) b.click();
+      var now = Date.now();
+      if (b && now - (window.__gbSkipT || 0) > 500) { window.__gbSkipT = now; b.click(); }
       // stabil mód: a reklámot NEM ugratjuk a végére (az törést okozott), csak lenémítjuk,
       // amíg tart – a YouTube saját ad-showing/ad-interrupting osztálya alapján (megbízható)
       var player = document.querySelector('#movie_player, .html5-video-player');

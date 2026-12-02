@@ -2,12 +2,14 @@
 // Lista forrás: github.com/brave/adblock-resources filter_lists/list_catalog.json (ugyanaz, amit a Brave használ)
 'use strict';
 const { FilterSet, Engine } = require('adblock-rs');
+const { uboScriptlets, merge } = require('./ubo-scriptlets');
 
 const CATALOG = 'https://raw.githubusercontent.com/brave/adblock-resources/master/filter_lists/list_catalog.json';
 const RESOURCES = 'https://raw.githubusercontent.com/brave/adblock-resources/master/dist/resources.json';
 // A Brave alapból bekapcsolt listái közül a mobilra szántakat kihagyjuk; a magyar regionális lista is bekerül
 const SKIP = /ios-specific|android-specific|mobile-notifications/i;
 const COOKIE = /cookie notice/i;
+const TRUSTED = /githubusercontent\.com\/(uBlockOrigin\/uAssets|brave\/adblock-lists)\//;
 const FALLBACK = [
   'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt',
   'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt',
@@ -43,27 +45,35 @@ async function text1(fetchFn, url) {
 async function listUrls(fetchFn, { cookies = true, langs = ['hu'] } = {}) {
   let cat = null;
   try { cat = JSON.parse(await text(fetchFn, CATALOG)); } catch {}
-  if (!Array.isArray(cat)) return FALLBACK;
+  if (!Array.isArray(cat)) return FALLBACK.map(url => ({ url, perm: TRUSTED.test(url) ? 1 : 0 }));
   const urls = [];
   for (const l of cat) {
     const regional = (l.langs || []).some(x => langs.includes(x));
     if (!(l.default_enabled || regional)) continue;
     if (/ios|android|mobile/i.test(l.title || '')) continue;
     if (!cookies && COOKIE.test(l.title || '')) continue;
-    for (const s of l.sources || []) if (s.url && !SKIP.test(s.url)) urls.push(s.url);
+    // a Brave katalógusa listánként megadja a jogosultságot (permission_mask): a megbízható listák
+    // (uBO, Brave) használhatják a „trusted-” scriptleteket – ezek kellenek a YouTube-hirdetésekhez
+    const perm = l.permission_mask || 0;
+    for (const s of l.sources || []) if (s.url && !SKIP.test(s.url) && !urls.some(x => x.url === s.url)) urls.push({ url: s.url, perm });
   }
-  return urls.length > 5 ? [...new Set(urls)] : FALLBACK;
+  return urls.length > 5 ? urls : FALLBACK.map(url => ({ url, perm: TRUSTED.test(url) ? 1 : 0 }));
 }
 async function build(fetchFn, opts = {}) {
   const urls = await listUrls(fetchFn, opts);
-  const lists = await Promise.all(urls.map(u => text(fetchFn, u)));
-  const ok = lists.filter(Boolean);
-  if (ok.length < Math.max(4, urls.length * 0.7)) throw new Error(`csak ${ok.length}/${urls.length} lista jött le`);
+  const lists = await Promise.all(urls.map(u => text(fetchFn, u.url)));
+  const ok = lists.filter(Boolean).length;
+  if (ok < Math.max(4, urls.length * 0.7)) throw new Error(`csak ${ok}/${urls.length} lista jött le`);
   const fs = new FilterSet(false);
-  for (const l of ok) fs.addFilters(l);
+  lists.forEach((l, i) => { if (l) fs.addFilters(l, { permissions: urls[i].perm }); });
   const engine = new Engine(fs);
-  const res = await text(fetchFn, RESOURCES);
-  try { engine.useResources(JSON.parse(res)); } catch {}
-  return { engine, data: Buffer.from(engine.serialize()), resources: res, lists: ok.length, total: urls.length };
+  // scriptlet-könyvtár: a Brave saját erőforrásai + a uBO scriptletek (mint a Brave böngészőben)
+  let braveRes = null, uboRes = [];
+  try { braveRes = JSON.parse(await text(fetchFn, RESOURCES)); } catch {}
+  try { uboRes = await uboScriptlets(u => text(fetchFn, u)); } catch (e) { console.warn('uBO scriptletek:', e.message); }
+  const all = merge(braveRes, uboRes);
+  let res = null;
+  if (all.length) { try { engine.useResources(all); res = JSON.stringify(all); } catch (e) { console.warn('erőforrások:', e.message); } }
+  return { engine, data: Buffer.from(engine.serialize()), resources: res, lists: ok, total: urls.length, scriptlets: uboRes.length };
 }
 module.exports = { build, listUrls };

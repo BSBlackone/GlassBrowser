@@ -167,7 +167,9 @@ function setupIpc() {
       const empty = () => ({ hide: [], script: '', exceptions: [], generichide: false, procedural: [] });
       if (e) {
         const r = e.urlCosmeticResources(url);
-        out = { hide: r.hide_selectors || [], script: r.injected_script || '', exceptions: r.exceptions || [], generichide: !!r.generichide, procedural: (r.procedural_actions || []).slice(0, 300) };
+        // a uBO scriptletek közös állapota (scriptletGlobals) – saját hatókörben, hogy a lap ne lássa
+        const inj = r.injected_script ? `(function(){const scriptletGlobals={};\n${r.injected_script}\n})();` : '';
+        out = { hide: r.hide_selectors || [], script: inj, exceptions: r.exceptions || [], generichide: !!r.generichide, procedural: (r.procedural_actions || []).slice(0, 300) };
       }
       // célzott YouTube-hirdetésblokkoló (a motor ezt nem tudja, lásd yt-adblock.js) – csak a fő kereten
       if (on && isMain !== false && isYouTube(host(url))) {
@@ -179,6 +181,7 @@ function setupIpc() {
         // miközben a YT-hirdetéseket a fenti saját script + a domain-specifikus hide szabályok
         // már kezelik. Ezért a YouTube-on kikapcsoljuk az általános figyelést (de a hide marad).
         out.generichide = true;
+        out.yt = true;
       }
       // fingerprinting elleni védelem (Brave farbling) – a pajzs kikapcsolásával együtt kikapcsol
       if (S().fingerprint !== false && /^https?:/.test(url) && !shieldsOff) {
@@ -187,6 +190,23 @@ function setupIpc() {
       }
     } catch {}
     ev.returnValue = out;
+  });
+  // YouTube „Reklám átugrása": a YouTube a JS-ből szimulált (nem valódi) kattintást figyelmen kívül
+  // hagyja (event.isTrusted), ezért a gombot a fő folyamatból, valódi egéreseménnyel nyomjuk meg
+  const lastSkip = new Map();
+  ipcMain.on('gb-yt-skip', (ev, x, y) => {
+    try {
+      const wc = ev.sender;
+      if (!wc || wc.isDestroyed() || !isYouTube(host(wc.getURL())) || !S().adblock || allowed(host(wc.getURL()))) return;
+      if (!(x >= 0 && y >= 0 && x < 10000 && y < 10000)) return;
+      const now = Date.now();
+      if (now - (lastSkip.get(wc.id) || 0) < 700) return;
+      lastSkip.set(wc.id, now);
+      x = Math.round(x); y = Math.round(y);
+      wc.sendInputEvent({ type: 'mouseMove', x, y });
+      wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+      wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+    } catch {}
   });
   // az oldalon megjelenő osztályok/azonosítók alapján az általános elrejtő szabályok
   ipcMain.handle('gb-cosmetic-ids', (ev, classes, ids, exceptions) => {
