@@ -2,7 +2,9 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
 
-if (location.protocol === 'glass:') {
+const TOP = window.top === window; // a preload most az iframe-ekben is fut – ezek a részek csak a fő keretben
+
+if (TOP && location.protocol === 'glass:') {
   contextBridge.exposeInMainWorld('glass', {
     invoke: (name, a) => ipcRenderer.invoke('page:invoke', name, a),
     on: (ch, fn) => ipcRenderer.on('page:' + ch, (_, d) => fn(d)),
@@ -10,7 +12,7 @@ if (location.protocol === 'glass:') {
 }
 
 /* ---------- Google bejelentkezés: a lap Firefoxként jelentkezik (a fejlécet a main.js loginHeaders írja át) ---------- */
-if (location.hostname === 'accounts.google.com') {
+if (TOP && location.hostname === 'accounts.google.com') {
   const v = 135 + Math.max(0, Math.floor((Date.now() - Date.UTC(2025, 1, 4)) / (28 * 864e5)));
   const os = process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64' : process.platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10.15' : 'X11; Linux x86_64';
   const plat = process.platform === 'win32' ? 'Win32' : process.platform === 'darwin' ? 'MacIntel' : 'Linux x86_64';
@@ -141,7 +143,7 @@ if (/(^|\.)youtube\.com$/.test(location.hostname) && window.top === window) {
 }
 
 /* ---------- jelszókezelő: automatikus kitöltés és mentés felajánlása ---------- */
-if (/^https?:$/.test(location.protocol)) (() => {
+if (TOP && /^https?:$/.test(location.protocol)) (() => {
   let creds = null, asked = false, menu = null;
   const visible = el => { if (!el || el.disabled || el.readOnly) return false; const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; const cs = getComputedStyle(el); return cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > 0.05; };
   const pwFields = () => [...document.querySelectorAll('input[type=password]')].filter(visible);

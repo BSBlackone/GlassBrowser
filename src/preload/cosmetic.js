@@ -1,13 +1,15 @@
-// Minden keretbe: a Brave-féle elrejtő szabályok és scriptletek (adblock-rust), dinamikus osztály/azonosító figyeléssel
+// Minden keretbe (az iframe-ekbe is): a Brave-féle elrejtő szabályok, scriptletek és fingerprint-védelem
+// (adblock-rust), dinamikus osztály/azonosító figyeléssel és procedurális (:has-text, :upward …) szabályokkal
 'use strict';
 const { ipcRenderer, webFrame } = require('electron');
 
 (() => {
   if (!/^https?:$/.test(location.protocol)) return;
+  const isMain = window.top === window;
   let r = null;
-  try { r = ipcRenderer.sendSync('gb-cosmetic', location.href); } catch {}
+  try { r = ipcRenderer.sendSync('gb-cosmetic', location.href, isMain); } catch {}
   if (!r) return;
-  // scriptletek (pl. a YouTube hirdetések kiszedése a lejátszó adataiból) – az oldal saját kódja előtt
+  // scriptletek + fingerprint-védelem – a lap FŐ világában, az oldal saját kódja előtt (szinkron)
   if (r.script) { try { webFrame.executeJavaScript(r.script); } catch {} }
   const done = new Set();
   const css = sels => {
@@ -20,6 +22,104 @@ const { ipcRenderer, webFrame } = require('electron');
     }
   };
   css(r.hide);
+  const onReady = fn => { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn, { once: true }); else fn(); };
+
+  /* ---------- procedurális szabályok (uBO/Brave szintaxis, az adblock-rust JSON formájában) ---------- */
+  const proc = [];
+  for (const p of r.procedural || []) { try { const o = JSON.parse(p); if (o && Array.isArray(o.selector) && o.selector.length) proc.push(o); } catch {} }
+  if (proc.length) {
+    const reOf = s => { const m = /^\/(.*)\/([imsu]*)$/.exec(s); if (m) { try { return new RegExp(m[1], m[2]); } catch { return null; } } return null; };
+    const textTest = arg => { const re = reOf(arg); return re ? t => re.test(t) : t => t.includes(arg); };
+    const unq = s => s.trim().replace(/^"(.*)"$/, '$1');
+    const ops = {
+      'css-selector': (els, arg, first) => {
+        if (first) return [...document.querySelectorAll(arg)];
+        const a = arg.trim(), out = [];
+        for (const el of els) {
+          if (/^[+~]/.test(a)) { // testvér kombinátor
+            const sel = a.slice(1).trim();
+            for (let s = el.nextElementSibling; s; s = s.nextElementSibling) { if (s.matches(sel)) out.push(s); if (a[0] === '+') break; }
+          } else for (const x of el.querySelectorAll(':scope ' + a)) out.push(x);
+        }
+        return out;
+      },
+      'has-text': (els, arg) => { const t = textTest(arg); return els.filter(el => t(el.textContent || '')); },
+      'min-text-length': (els, arg) => { const n = +arg || 0; return els.filter(el => (el.textContent || '').length >= n); },
+      'matches-path': (els, arg) => { const p = location.pathname + location.search; const t = textTest(arg); return t(p) ? els : []; },
+      'matches-attr': (els, arg) => {
+        const i = arg.indexOf('='); const nk = unq(i < 0 ? arg : arg.slice(0, i)); const vk = i < 0 ? null : unq(arg.slice(i + 1));
+        const nre = reOf(nk), vre = vk != null ? reOf(vk) : null;
+        return els.filter(el => [...el.attributes].some(at => (nre ? nre.test(at.name) : at.name === nk) && (vk == null || (vre ? vre.test(at.value) : at.value === vk))));
+      },
+      'upward': (els, arg) => {
+        const n = /^\d+$/.test(arg.trim()) ? +arg : 0, out = [];
+        for (const el of els) {
+          let x = null;
+          if (n) { x = el; for (let k = 0; k < n && x; k++) x = x.parentElement; }
+          else { try { x = el.parentElement && el.parentElement.closest(arg); } catch {} }
+          if (x && x !== document.documentElement && x !== document.body) out.push(x);
+        }
+        return out;
+      },
+      'xpath': (els, arg, first) => {
+        const out = [];
+        for (const ctx of first ? [document] : els) {
+          try { const it = document.evaluate(arg, ctx, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null); for (let k = 0; k < it.snapshotLength; k++) { const n = it.snapshotItem(k); if (n.nodeType === 1) out.push(n); } } catch {}
+        }
+        return out;
+      },
+    };
+    const cssOp = pseudo => (els, arg) => {
+      const i = arg.indexOf(':'); if (i < 0) return [];
+      const prop = arg.slice(0, i).trim(), val = arg.slice(i + 1).trim(), re = reOf(val);
+      return els.filter(el => { const v = getComputedStyle(el, pseudo).getPropertyValue(prop); return re ? re.test(v) : v === val; });
+    };
+    ops['matches-css'] = cssOp(null); ops['matches-css-before'] = cssOp('::before'); ops['matches-css-after'] = cssOp('::after');
+    // nem támogatott művelet → a szabályt kihagyjuk (inkább semmi, mint rossz elem elrejtése)
+    const rules = proc.filter(p => p.selector.every(s => ops[s.type]));
+    if (rules.length) {
+      try { webFrame.insertCSS('[gb-proc-hide]{display:none!important}', { cssOrigin: 'user' }); } catch {}
+      const styled = new Set();
+      const run = () => {
+        for (let ri = 0; ri < rules.length; ri++) {
+          const rule = rules[ri];
+          let els = [];
+          try { rule.selector.forEach((s, i) => { els = ops[s.type](els, s.arg, i === 0); if (els.length > 3000) els = els.slice(0, 3000); }); } catch { continue; }
+          if (!els.length) continue;
+          const a = rule.action || {};
+          for (const el of new Set(els)) {
+            try {
+              if (!a.type) { if (!el.hasAttribute('gb-proc-hide')) el.setAttribute('gb-proc-hide', ''); }
+              else if (a.type === 'remove') el.remove();
+              else if (a.type === 'remove-attr') el.removeAttribute(a.arg);
+              else if (a.type === 'remove-class') el.classList.remove(a.arg);
+              else if (a.type === 'style') {
+                const k = 'gb-ps-' + ri;
+                if (!styled.has(ri)) { styled.add(ri); try { webFrame.insertCSS(`[${k}]{${a.arg}}`, { cssOrigin: 'user' }); } catch {} }
+                if (!el.hasAttribute(k)) el.setAttribute(k, '');
+              }
+            } catch {}
+          }
+        }
+      };
+      // takarékosan: legfeljebb ~4x másodpercenként, és csak ha a lap látható
+      // a YouTube-on (erősen dinamikus SPA) ritkábban, hogy ne egye a CPU-t lejátszás közben
+      const GAP = r.generichide ? 1500 : 600;
+      let t = null, last = 0;
+      const sched = () => {
+        if (t) return;
+        const wait = Math.max(250, GAP - (Date.now() - last));
+        t = setTimeout(() => { t = null; if (document.hidden) return; last = Date.now(); run(); }, wait);
+      };
+      onReady(() => {
+        run(); last = Date.now();
+        new MutationObserver(sched).observe(document.documentElement, { childList: true, subtree: true });
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) sched(); });
+        window.addEventListener('load', sched, { once: true });
+      });
+    }
+  }
+
   if (r.generichide) return;
   const seenC = new Set(), seenI = new Set();
   let qC = [], qI = [], timer = null;
@@ -43,7 +143,7 @@ const { ipcRenderer, webFrame } = require('electron');
     const all = root.querySelectorAll ? root.querySelectorAll('[id],[class]') : [];
     for (let k = 0; k < all.length; k++) collect(all[k]);
   }
-  const start = () => {
+  onReady(() => {
     scan(document.documentElement);
     flush();
     new MutationObserver(muts => {
@@ -53,6 +153,5 @@ const { ipcRenderer, webFrame } = require('electron');
       }
       schedule(qC.length + qI.length > 300 ? 30 : 120);
     }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'id'] });
-  };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
+  });
 })();
