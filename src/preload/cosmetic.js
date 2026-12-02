@@ -132,12 +132,12 @@ const { ipcRenderer, webFrame } = require('electron');
       };
       // takarékosan: legfeljebb ~4x másodpercenként, és csak ha a lap látható
       // a YouTube-on (erősen dinamikus SPA) ritkábban, hogy ne egye a CPU-t lejátszás közben
-      const GAP = r.generichide ? 1500 : 600;
+      const GAP = r.generichide ? 3000 : 600;
       let t = null, last = 0;
       const sched = () => {
         if (t) return;
         const wait = Math.max(250, GAP - (Date.now() - last));
-        t = setTimeout(() => { t = null; if (document.hidden) return; last = Date.now(); run(); }, wait);
+        t = setTimeout(() => { t = null; if (document.hidden || document.fullscreenElement) return; last = Date.now(); run(); }, wait);
       };
       onReady(() => {
         run(); last = Date.now();

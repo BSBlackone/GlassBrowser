@@ -57,7 +57,7 @@ function init() {
       ytQuality: '1080',
       downloadDir: '',
       askDownload: false,
-      effects: true,
+      effects: false, // animált aurora háttér – alapból KI: folyamatos újrarajzolás = processzor/GPU
       perms: {}, // origin -> { media: true, geolocation: false, ... }
       blockedTotal: 0,
       importOffered: false,
@@ -83,6 +83,9 @@ function init() {
   // a takarékosabb 5 percre, hogy a tétlen fülek hamarabb felszabadítsák a memóriát
   const sd = stores.settings.data;
   if (sd.sleepMinutes === 30 || sd.sleepMinutes === 8) { sd.sleepMinutes = 5; stores.settings.save(); }
+  // migráció (1.1.32): az animált háttér folyamatosan rajzolt (üres lapon is ~10% CPU) – egyszer
+  // mindenkinél kikapcsoljuk; a beállításokban vissza lehet kapcsolni
+  if (!sd.effectsOff132) { sd.effects = false; sd.effectsOff132 = true; stores.settings.save(); }
   return stores;
 }
 function flushAll() { if (stores) for (const k in stores) stores[k].flush(); }
