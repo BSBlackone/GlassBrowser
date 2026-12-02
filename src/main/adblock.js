@@ -17,8 +17,21 @@ const sessions = new Set();
 const counts = new Map(); // webContentsId -> { n, hosts }
 let onCount = () => {};
 const resDir = () => app.isPackaged ? path.join(process.resourcesPath, 'adblock') : path.join(__dirname, '..', '..', 'resources', 'adblock');
-const cacheFile = k => path.join(app.getPath('userData'), `adblock-${k}.dat`);
-const resCacheFile = () => path.join(app.getPath('userData'), 'adblock-resources.json');
+// A gyorsítótár a programverzióhoz kötött: frissítés után a telepítőbe épített (friss, az új
+// formátumú) motor indul, nem egy régebbi verzió által mentett – különben pl. a 1.1.29-ben bekerült
+// uBO scriptletek és listajogosultságok a frissítést követő akár 6 óráig nem működtek.
+const VER = app.getVersion();
+const cacheFile = k => path.join(app.getPath('userData'), `adblock-${VER}-${k}.dat`);
+const resCacheFile = () => path.join(app.getPath('userData'), `adblock-${VER}-resources.json`);
+// a régi verziók gyorsítótárait töröljük (helyfoglalás)
+setTimeout(() => {
+  try {
+    const dir = app.getPath('userData');
+    for (const f of fs.readdirSync(dir)) {
+      if (/^adblock-(full|standard)\.dat$|^adblock-resources\.json$/.test(f) || (/^adblock-\d[\w.-]*-(full\.dat|standard\.dat|resources\.json)$/.test(f) && !f.startsWith(`adblock-${VER}-`))) fs.unlink(path.join(dir, f), () => {});
+    }
+  } catch {}
+}, 15000);
 const S = () => store.get().settings.data;
 
 // A scriptletek könyvtára (uBO/Brave resources.json). FONTOS: az Engine.serialize() NEM menti
