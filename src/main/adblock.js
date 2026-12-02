@@ -8,6 +8,8 @@ const { Engine, FilterSet } = require('adblock-rs');
 const store = require('./store');
 const { build } = require('./engine-build');
 const { YT_SCRIPT, isYouTube } = require('./yt-adblock');
+const privacy = require('./privacy');
+const { farbleScript } = require('./farble');
 
 let engine = null;
 let kind = null;
@@ -55,13 +57,15 @@ function ensureEngine() {
   if (e) { engine = e; kind = k; }
   return engine;
 }
-// naponta egyszer frissítjük a listákat a háttérben (a Brave is így csinálja)
+// 6 óránként frissítjük a listákat + scriptlet-könyvtárat + debounce szabályokat a háttérben
+// (a Brave a komponenseit szintén napközben többször frissíti)
 let refreshing = false;
 async function refresh(force) {
   const k = useKind(), f = cacheFile(k);
   if (refreshing) return;
-  try { if (!force && Date.now() - fs.statSync(f).mtimeMs < 24 * 3600e3) return; } catch {}
+  try { if (!force && Date.now() - fs.statSync(f).mtimeMs < 6 * 3600e3) return; } catch {}
   refreshing = true;
+  privacy.refreshRules(u => net.fetch(u)).catch(() => {});
   try {
     const r = await build(u => net.fetch(u), { cookies: k === 'full' });
     fs.writeFileSync(f, r.data);
@@ -89,41 +93,85 @@ const TYPES = { subFrame: 'sub_frame', stylesheet: 'stylesheet', script: 'script
 // lelassítja a felületet (mozi mód, teljes képernyő, élő chat). Ezek tartalmat visznek, nem reklámot.
 const STREAM_HOSTS = /^https?:\/\/[^/?#]*(googlevideo\.com|\.c\.youtube\.com|ytimg\.l\.google\.com)[/:?#]/i;
 
+// fő keret: követő átirányítók átugrása + követő paraméterek levágása (Brave debounce / query filter)
+function onNavigation(d, cb) {
+  if (!S().adblock || S().trackingLinks === false || d.method !== 'GET' || !/^https?:/.test(d.url) || allowed(host(d.url))) return cb({});
+  let to = null;
+  try { to = privacy.navigation(d.url, d.referrer); } catch {}
+  if (to && to !== d.url) { bump(d.webContentsId, d.url); return cb({ redirectURL: to }); }
+  cb({});
+}
+
+// CNAME-felfedés: csak első féltől származó (a lappal azonos eTLD+1) kéréseknél, ott rejtőzködnek
+// az álcázott követők. Csak ha a sima ellenőrzés nem blokkolt.
+const CNAME_TYPES = new Set(['script', 'xmlhttprequest', 'image', 'ping', 'sub_frame', 'other', 'websocket']);
+function cnameCheck(e, d, u, src, type) {
+  if (S().cname === false || !CNAME_TYPES.has(type)) return null;
+  const h = u.hostname;
+  if (h === host(src) || privacy.base(h) !== privacy.base(privacy.hostOf(src))) return null;
+  const test = names => {
+    for (const n of names || []) {
+      if (privacy.base(n) === privacy.base(h)) continue; // ugyanaz az oldal – nem álcázás
+      const v = new URL(u.href); v.hostname = n;
+      try { const r = e.check(v.href, src, type, d.method || 'GET', true); if (r.should_block && !r.exception) return true; } catch {}
+    }
+    return false;
+  };
+  const c = privacy.cnameOf(h);
+  return c instanceof Promise ? c.then(test) : test(c);
+}
+
 function onBeforeRequest(d, cb) {
   if (STREAM_HOSTS.test(d.url)) return cb({});
-  const e = S().adblock && d.resourceType !== 'mainFrame' && ensureEngine();
+  if (d.resourceType === 'mainFrame') return onNavigation(d, cb);
+  const e = S().adblock && ensureEngine();
   if (!e || !/^(https?|wss?):/.test(d.url)) return cb({});
   const wc = wcOf(d);
-  const top = wc ? wc.getURL() : '';
+  let top = wc ? wc.getURL() : '';
+  // Service worker / háttér kérések: nincs hozzájuk lap (webContents), korábban ezért minden
+  // átment. Most a hivatkozó (a worker szkriptje / az oldal) alapján szűrjük őket is.
+  const sw = !wc;
+  if (sw) {
+    const ref = d.referrer || '';
+    if (/^(chrome-extension|devtools|glass):/.test(ref)) return cb({});
+    top = /^https?:/.test(ref) ? ref : d.url;
+  }
   if (!top || allowed(host(top)) || /^(glass|chrome-extension|devtools):/.test(top)) return cb({});
   let src = top;
   try { if (d.frame && d.frame.url && /^https?:/.test(d.frame.url)) src = d.frame.url; } catch {}
+  const type = TYPES[d.resourceType] || 'other';
   let r;
-  try { r = e.check(d.url, src, TYPES[d.resourceType] || 'other', d.method || 'GET', true); } catch { return cb({}); }
-  if (r.redirect && /^data:/.test(r.redirect)) { bump(d.webContentsId, d.url); return cb({ redirectURL: r.redirect }); }
-  if (r.should_block) { bump(d.webContentsId, d.url); return cb({ cancel: true }); }
+  try { r = e.check(d.url, src, type, d.method || 'GET', true); } catch { return cb({}); }
+  if (r.redirect && /^data:/.test(r.redirect)) { if (!sw) bump(d.webContentsId, d.url); return cb({ redirectURL: r.redirect }); }
+  if (r.should_block) { if (!sw) bump(d.webContentsId, d.url); return cb({ cancel: true }); }
   if (r.rewritten_url && r.rewritten_url !== d.url) return cb({ redirectURL: r.rewritten_url });
-  cb({});
+  if (r.exception) return cb({});
+  let u; try { u = new URL(d.url); } catch { return cb({}); }
+  const c = cnameCheck(e, d, u, src, type);
+  const fin = block => { if (block) { if (!sw) bump(d.webContentsId, d.url); cb({ cancel: true }); } else cb({}); };
+  if (c instanceof Promise) c.then(fin, () => cb({})); else fin(c);
 }
 
 let ipcReady = false;
 function setupIpc() {
   if (ipcReady) return; ipcReady = true;
   // a keret első betöltésekor: elrejtő szabályok + scriptletek az adott oldalhoz (szinkron, hogy a scriptletek az oldal kódja előtt fussanak)
-  ipcMain.on('gb-cosmetic', (ev, url) => {
+  ipcMain.on('gb-cosmetic', (ev, url, isMain) => {
     // a returnValue csak egyszer állítható (az azonnal válaszol)
     let out = null;
     try {
       const top = ev.sender && !ev.sender.isDestroyed() ? ev.sender.getURL() : url;
-      const on = S().adblock && /^https?:/.test(url) && !allowed(host(top)) && !allowed(host(url));
+      const shieldsOff = allowed(host(top)) || allowed(host(url));
+      const on = S().adblock && /^https?:/.test(url) && !shieldsOff;
       const e = on && S().cosmetic && ensureEngine();
+      const empty = () => ({ hide: [], script: '', exceptions: [], generichide: false, procedural: [] });
       if (e) {
         const r = e.urlCosmeticResources(url);
         out = { hide: r.hide_selectors || [], script: r.injected_script || '', exceptions: r.exceptions || [], generichide: !!r.generichide, procedural: (r.procedural_actions || []).slice(0, 300) };
       }
-      // célzott YouTube-hirdetésblokkoló (a motor ezt nem tudja, lásd yt-adblock.js)
-      if (on && isYouTube(host(url))) {
-        if (!out) out = { hide: [], script: '', exceptions: [], generichide: false, procedural: [] };
+      // célzott YouTube-hirdetésblokkoló (a motor ezt nem tudja, lásd yt-adblock.js) – csak a fő kereten
+      if (on && isMain !== false && isYouTube(host(url))) {
+        if (!out) out = empty();
         out.script = YT_SCRIPT + '\n' + (out.script || '');
         // A YouTube erősen dinamikus (SPA): a lap folyton épít/cserél DOM-ot. Az általános
         // osztály/azonosító alapú kozmetikai figyelés (MutationObserver + IPC minden mutációnál)
@@ -131,6 +179,11 @@ function setupIpc() {
         // miközben a YT-hirdetéseket a fenti saját script + a domain-specifikus hide szabályok
         // már kezelik. Ezért a YouTube-on kikapcsoljuk az általános figyelést (de a hide marad).
         out.generichide = true;
+      }
+      // fingerprinting elleni védelem (Brave farbling) – a pajzs kikapcsolásával együtt kikapcsol
+      if (S().fingerprint !== false && /^https?:/.test(url) && !shieldsOff) {
+        const seed = privacy.fpSeed(/^https?:/.test(top) ? top : url);
+        if (seed) { if (!out) out = empty(); out.script = farbleScript(seed) + '\n' + (out.script || ''); }
       }
     } catch {}
     ev.returnValue = out;

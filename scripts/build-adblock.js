@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const { build } = require('../src/main/engine-build');
+const DEBOUNCE_URL = 'https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/debounce.json';
 
 // egyszerű https letöltő (a Node beépített fetch-e Windowson sok párhuzamos kérésnél összeomlik: undici assert(!this.paused))
 function get(url, hops = 5) {
@@ -42,4 +43,10 @@ async function limited(url) {
     console.log(name, `${r.lists}/${r.total} lista,`, (r.data.length / 1048576).toFixed(1) + ' MB');
     if (r.resources) fs.writeFileSync(path.join(out, 'resources.json'), r.resources);
   }
+  // a Brave követő-átirányító listája (debounce) – az első indításkor is legyen
+  try {
+    const d = await limited(DEBOUNCE_URL);
+    const t = await d.text();
+    if (d.ok && Array.isArray(JSON.parse(t))) { fs.writeFileSync(path.join(out, 'debounce.json'), t); console.log('debounce.json', t.length, 'B'); }
+  } catch (e) { console.warn('debounce.json kimaradt:', e.message); }
 })().catch(e => { console.error(e); process.exit(1); });

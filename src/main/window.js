@@ -56,6 +56,9 @@ class Tab {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        // a preloadok (a Brave-féle elrejtő szabályok, scriptletek, fingerprint-védelem) az
+        // iframe-ekben is fussanak – a Node továbbra sincs bekapcsolva (sandbox), csak a preload fut
+        nodeIntegrationInSubFrames: true,
         plugins: true, // PDF megjelenítő
         scrollBounce: true,
         spellcheck: false,

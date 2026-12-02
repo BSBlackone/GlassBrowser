@@ -58,6 +58,9 @@
         <label class="row switch"><div><b>Hirdetések és követők blokkolása</b><small>Hálózati szintű blokkolás minden oldalon</small></div><input type="checkbox" data-k="adblock"><span class="track"><span class="knob"></span></span></label>
         <label class="row switch"><div><b>Elrejtő szabályok és scriptletek</b><small>Az üres hirdetéshelyek eltüntetése, YouTube hirdetések kiszedése</small></div><input type="checkbox" data-k="cosmetic"><span class="track"><span class="knob"></span></span></label>
         <label class="row switch"><div><b>Süti-értesítések és zavaró elemek blokkolása</b><small>A Brave „Cookie notice blocker” listái</small></div><input type="checkbox" data-k="annoyances"><span class="track"><span class="knob"></span></span></label>
+        <label class="row switch"><div><b>Fingerprinting elleni védelem</b><small>Mint a Brave: a canvas, WebGL, hang és CPU-adatok oldalanként eltérő, apró zajt kapnak, így a követők nem ismernek fel oldalakon át</small></div><input type="checkbox" data-k="fingerprint"><span class="track"><span class="knob"></span></span></label>
+        <label class="row switch"><div><b>Követő linkek és paraméterek tisztítása</b><small>A követő átirányítók átugrása és az fbclid, gclid … paraméterek levágása (Brave debounce + query filter)</small></div><input type="checkbox" data-k="trackingLinks"><span class="track"><span class="knob"></span></span></label>
+        <label class="row switch"><div><b>Álcázott követők leleplezése (CNAME)</b><small>Az oldal saját aldomainjének álcázott követőket DNS-sel is ellenőrzi</small></div><input type="checkbox" data-k="cname"><span class="track"><span class="knob"></span></span></label>
       </div>
       <div class="card glass"><h3>Kivételek</h3><p class="hint">Ezeken az oldalakon a GlassShield ki van kapcsolva (a címsor melletti pajzzsal állítható).</p><div id="allowList" class="list"></div></div>
     </section>

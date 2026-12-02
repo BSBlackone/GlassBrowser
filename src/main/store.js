@@ -45,6 +45,9 @@ function init() {
       adblock: true,
       cosmetic: true,
       annoyances: true, // süti-értesítések és zavaró elemek
+      fingerprint: true, // Brave-féle fingerprinting elleni védelem (farbling)
+      trackingLinks: true, // követő átirányítók átugrása + követő paraméterek levágása
+      cname: true, // álcázott (CNAME) követők leleplezése
       allow: [], // oldalak, ahol a blokkoló ki van kapcsolva
       bookmarksBar: true,
       sleepTabs: true, // a régóta nem használt fülek alvó állapotba kerülnek (memória)
