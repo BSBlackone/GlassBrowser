@@ -5,10 +5,11 @@
 <title>Nem tölthető be</title>
 <link rel="stylesheet" href="/ui/styles.css">
 <link rel="stylesheet" href="page.css">
+<script src="/ui/theme.js"></script>
 <style>
 .err { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
 .ecard { width: min(560px, 100%); border-radius: 26px; padding: 34px; text-align: center; }
-.eico { width: 72px; height: 72px; margin: 0 auto 18px; border-radius: 22px; display: grid; place-items: center; background: linear-gradient(135deg, rgba(251,113,133,.8), rgba(124,92,255,.6)); box-shadow: 0 18px 40px -12px rgba(251,113,133,.7); animation: bob 2.6s ease-in-out infinite; }
+.eico { width: 72px; height: 72px; margin: 0 auto 18px; border-radius: 22px; display: grid; place-items: center; background: linear-gradient(135deg, rgba(251,113,133,.8), rgba(var(--a1-rgb), .6)); box-shadow: 0 18px 40px -12px rgba(251,113,133,.7); animation: bob 2.6s ease-in-out infinite; }
 .eico svg { width: 34px; height: 34px; color: #fff; }
 h1 { margin: 0 0 10px; font-size: 26px; letter-spacing: -.4px; }
 p { color: var(--muted); line-height: 1.6; margin: 0 0 6px; word-break: break-word; }

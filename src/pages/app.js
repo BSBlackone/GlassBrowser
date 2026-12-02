@@ -6,7 +6,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const G = (n, a) => glass.invoke(n, a);
 const X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 const GLOBE = '<svg class="gi" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5Z"/></svg>';
-const TITLES = { settings: 'Beállítások', shield: 'GlassShield', privacy: 'Adatvédelem', speed: 'Teljesítmény', hub: 'YouTube és GlassHub', history: 'Előzmények', bookmarks: 'Könyvjelzők', downloads: 'Letöltések', extensions: 'Bővítmények', passwords: 'Jelszavak', import: 'Adatok importálása', about: 'Névjegy' };
+const TITLES = { settings: 'Beállítások', theme: 'Megjelenés', shield: 'GlassShield', privacy: 'Adatvédelem', speed: 'Teljesítmény', hub: 'YouTube és GlassHub', history: 'Előzmények', bookmarks: 'Könyvjelzők', downloads: 'Letöltések', extensions: 'Bővítmények', passwords: 'Jelszavak', import: 'Adatok importálása', about: 'Névjegy' };
 let S = {};
 const loaded = {};
 
@@ -34,6 +34,55 @@ function bindSettings() {
 $('#pickDir').onclick = async () => { const d = await G('pickDir'); if (d) { await set({ downloadDir: d }); $('#dlDir').textContent = d; } };
 $('#setDefault').onclick = async () => { await G('setDefault'); setTimeout(defState, 1500); };
 async function defState() { $('#defState').textContent = (await G('isDefault')) ? 'A GlassBrowser az alapértelmezett böngésző ✓' : 'Jelenleg nem a GlassBrowser az alapértelmezett'; }
+
+/* ---------- Megjelenés: saját témák ---------- */
+const T = window.GBTheme;
+const CHECK = '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+let TH = null, thTimer = null, thLast = 0;
+const TH_COLORS = { thA1: 'a1', thA2: 'a2', thA3: 'a3', thBg: 'bg' };
+const TH_RANGES = { thTint: ['tint', v => v + '%'], thGlass: ['glass', v => v + '%'], thBlur: ['blur', v => v + ' px'] };
+// helyben azonnal alkalmazzuk (élő előnézet), a keretnek és a többi lapnak ritkítva küldjük, a végén biztosan
+function thPush(final) {
+  T.apply(TH);
+  clearTimeout(thTimer);
+  const send = () => { thLast = Date.now(); G('setSettings', { theme: TH }).then(r => { S = r; }); };
+  if (final || Date.now() - thLast > 120) send(); else thTimer = setTimeout(send, 120);
+}
+const thSpots = t => `<i style="background:${t.b1}"></i><i style="background:${t.b2}"></i><i style="background:${t.b3}"></i><span class="dots"><s style="background:${t.a1}"></s><s style="background:${t.a2}"></s><s style="background:${t.a3}"></s></span>`;
+function thPaint() {
+  const t = T.normalize(TH); TH = t;
+  for (const [id, k] of Object.entries(TH_COLORS)) { const el = $('#' + id), sw = el.closest('.swatch'); el.value = t[k]; sw.style.setProperty('--c', t[k]); sw.querySelector('code').textContent = t[k]; }
+  for (const [id, [k, fmt]] of Object.entries(TH_RANGES)) { const el = $('#' + id); el.value = t[k]; el.style.setProperty('--fill', (t[k] / +el.max * 100) + '%'); el.nextElementSibling.textContent = fmt(t[k]); }
+  $$('.preset').forEach(p => p.classList.toggle('on', p.dataset.p === t.preset));
+  const c = $('#thCustom');
+  c.classList.toggle('hidden', t.preset !== 'custom');
+  const pz = c.querySelector('.pz'); pz.style.background = t.bg; pz.innerHTML = thSpots(t);
+}
+function loadTheme() {
+  const tile = (id, p, name) => `<button class="preset" data-p="${id}"${id === 'custom' ? ' id="thCustom"' : ''}><span class="pz" style="background:${p.bg}">${thSpots(p)}</span><b>${esc(name)}</b><span class="ck">${CHECK}</span></button>`;
+  $('#thPresets').innerHTML = Object.entries(T.PRESETS).map(([id, p]) => tile(id, p, p.name)).join('') + tile('custom', T.PRESETS.glass, 'Saját');
+  $$('.preset').forEach(b => b.onclick = () => {
+    const p = T.PRESETS[b.dataset.p];
+    if (!p) return;
+    TH = { preset: b.dataset.p, a1: p.a1, a2: p.a2, a3: p.a3, bg: p.bg, tint: p.tint, glass: p.glass, blur: p.blur };
+    thPaint(); thPush(true);
+  });
+  for (const [id, k] of Object.entries(TH_COLORS)) {
+    const el = $('#' + id);
+    el.oninput = () => { TH = { ...TH, [k]: el.value, preset: 'custom' }; thPaint(); thPush(false); };
+    el.onchange = () => thPush(true);
+  }
+  for (const [id, [k]] of Object.entries(TH_RANGES)) {
+    const el = $('#' + id);
+    el.oninput = () => { TH = { ...TH, [k]: +el.value }; thPaint(); thPush(false); };
+    el.onchange = () => thPush(true);
+  }
+  $('#thReset').onclick = () => $('.preset[data-p="glass"]').click();
+  TH = T.normalize(S.theme);
+  thPaint();
+}
+// ha egy másik lapon vagy ablakban változik a téma, a vezérlők is kövessék
+glass.on('theme', t => { if (TH && loaded.theme) { TH = t; thPaint(); } });
 
 /* ---------- GlassShield ---------- */
 async function loadShield() {
@@ -309,7 +358,7 @@ glass.on('pw-export', m => {
 });
 $('#iFile').onclick = async () => { const r = await G('importFile'); if (r) { showResult(r); loaded.bookmarks = loaded.passwords = false; } };
 
-const LOAD = { passwords: loadPasswords, import: loadImport, settings: defState, shield: loadShield, privacy: loadPerms, history: () => loadHistory(true), bookmarks: loadBookmarks, downloads: loadDownloads, extensions: loadExt, about: loadAbout, hub: loadHub };
+const LOAD = { theme: loadTheme, passwords: loadPasswords, import: loadImport, settings: defState, shield: loadShield, privacy: loadPerms, history: () => loadHistory(true), bookmarks: loadBookmarks, downloads: loadDownloads, extensions: loadExt, about: loadAbout, hub: loadHub };
 (async () => {
   S = await G('settings');
   bindSettings();

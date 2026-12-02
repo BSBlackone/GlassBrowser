@@ -8,6 +8,7 @@ if (TOP && location.protocol === 'glass:') {
   contextBridge.exposeInMainWorld('glass', {
     invoke: (name, a) => ipcRenderer.invoke('page:invoke', name, a),
     on: (ch, fn) => ipcRenderer.on('page:' + ch, (_, d) => fn(d)),
+    theme: (() => { try { return ipcRenderer.sendSync('gb-theme'); } catch { return null; } })(),
   });
 }
 

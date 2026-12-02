@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('gb', {
   platform: arg('platform') || process.platform,
   incognito: arg('incognito') === '1',
   overlay,
+  theme: (() => { try { return ipcRenderer.sendSync('gb-theme'); } catch { return null; } })(),
   send: (name, a) => ipcRenderer.send('ui:cmd', name, a),
   invoke: (name, a) => ipcRenderer.invoke('ui:invoke', name, a),
   on: (ch, fn) => { const f = (_, d) => fn(d); ipcRenderer.on(ch, f); return () => ipcRenderer.removeListener(ch, f); },

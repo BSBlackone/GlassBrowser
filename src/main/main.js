@@ -55,6 +55,7 @@ const passwords = require('./passwords');
 const importer = require('./importer');
 const cdpcookies = require('./cdpcookies');
 const W = require('./window');
+const theme = require('../ui/theme');
 const { BrowserWin, windows, fromWebContents, fromBrowserWindow, NEWTAB } = W;
 
 const S = () => store.get().settings.data;
@@ -77,9 +78,6 @@ function normalWin() {
   return [...windows].find(w => !w.incognito) || null;
 }
 function broadcastUI(ch, data) { for (const w of windows) { w.ui(ch, data); w.ov(ch, data); } }
-function broadcastPages(ch, data) {
-  for (const wc of webContents.getAllWebContents()) if (!wc.isDestroyed() && wc.getURL().startsWith('glass:')) wc.send('page:' + ch, data);
-}
 function openUrlsFromArgv(argv) {
   const urls = argv.slice(1).filter(a => /^(https?|file):\/\//i.test(a) || (/\.(html?|pdf|svg|xhtml)$/i.test(a) && !a.startsWith('-') && fs.existsSync(a)))
     .map(a => /^[a-z]+:\/\//i.test(a) ? a : pathToFileURL(path.resolve(a)).href);
@@ -664,16 +662,22 @@ function offerImport() {
 /* ---------- belső oldalak API-ja (glass://…) ---------- */
 const pageApi = {
   settings: () => publicSettings(),
-  setSettings: (patch) => {
+  setSettings: (patch, e) => {
     const st = store.get().settings;
     const prevAnn = st.data.annoyances;
     for (const k of Object.keys(patch || {})) if (k in st.data && !['blockedTotal', 'perms'].includes(k)) st.data[k] = patch[k];
+    if (patch && 'theme' in patch) {
+      const t = theme.normalize(patch.theme);
+      st.data.theme = { preset: t.preset, a1: t.a1, a2: t.a2, a3: t.a3, bg: t.bg, tint: t.tint, glass: t.glass, blur: t.blur };
+      broadcastPages('theme', st.data.theme, e && e.sender); // a küldő lap már alkalmazta (ne ugráljon vissza húzás közben)
+      for (const w of windows) if (!w.incognito) try { w.win.setBackgroundColor(t.bg); } catch {}
+    }
     st.save();
     if (prevAnn !== st.data.annoyances || 'adblock' in patch) adblock.settingsChanged();
     broadcastUI('settings', publicSettings());
     return publicSettings();
   },
-  newtab: () => ({ offerImport: offerImport(), top: history.top(8), shortcuts: S().shortcuts, hidden: S().hiddenTop || [], blocked: S().blockedTotal, engine: (store.SEARCH[S().search] || store.SEARCH.google).name, effects: S().effects }),
+  newtab: () => ({ offerImport: offerImport(), top: history.top(8), shortcuts: S().shortcuts, hidden: S().hiddenTop || [], blocked: S().blockedTotal, engine: (store.SEARCH[S().search] || store.SEARCH.google).name, effects: S().effects, theme: S().theme }),
   search: (q) => searchUrl(q),
   history: (o) => history.list(o),
   historyRemove: (urls) => history.remove(urls),
@@ -883,7 +887,9 @@ function importHooks(progress = () => {}) {
     },
   };
 }
-function broadcastPages(ch, data) { for (const wc of webContents.getAllWebContents()) { try { if (!wc.isDestroyed() && wc.getURL().startsWith('glass://')) wc.send('page:' + ch, data); } catch {} } }
+function broadcastPages(ch, data, except) { for (const wc of webContents.getAllWebContents()) { try { if (!(except && wc.id === except.id) && !wc.isDestroyed() && wc.getURL().startsWith('glass://')) wc.send('page:' + ch, data); } catch {} } }
+// a mentett téma szinkronban, hogy a felület már az első kirajzoláskor a saját színeivel jelenjen meg
+ipcMain.on('gb-theme', (e) => { e.returnValue = theme.normalize(S().theme); });
 
 /* ---------- jelszavak: kitöltés és mentés felajánlása ---------- */
 const pwPending = new Map(); // webContentsId -> { url, user, pass, timer }

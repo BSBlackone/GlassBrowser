@@ -5,6 +5,7 @@
 <title>Beállítások</title>
 <link rel="stylesheet" href="/ui/styles.css">
 <link rel="stylesheet" href="page.css">
+<script src="/ui/theme.js"></script>
 <link rel="stylesheet" href="app.css">
 </head>
 <body class="no-fx">
@@ -15,6 +16,7 @@
     <div class="side-brand"><div class="logo"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5Z"/></svg></div><span>Glass<b>Browser</b></span></div>
     <nav id="nav">
       <a data-sec="settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Általános</a>
+      <a data-sec="theme"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.8-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8Z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7.2" r="1.2"/><circle cx="15" cy="7.6" r="1.2"/></svg>Megjelenés</a>
       <a data-sec="shield"><svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.1 8.2 7.5 9.5 4.4-1.3 7.5-4.9 7.5-9.5V6Z"/><path d="m8.8 12 2.2 2.2 4.4-4.4"/></svg>GlassShield</a>
       <a data-sec="privacy"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Adatvédelem</a>
       <a data-sec="speed"><svg viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6Z"/></svg>Teljesítmény</a>
@@ -34,12 +36,11 @@
   <main class="content" id="content">
     <!-- Általános -->
     <section data-sec="settings">
-      <header class="hero small"><h1>Általános</h1><p>Kereső, indulás, letöltések, megjelenés.</p></header>
+      <header class="hero small"><h1>Általános</h1><p>Kereső, indulás, letöltések.</p></header>
       <div class="card glass">
         <div class="row"><div><b>Keresőmotor</b><small>A címsorban és az új lapon használt kereső</small></div><select id="search"></select></div>
         <div class="row"><div><b>Indításkor</b><small>Mi nyíljon meg a böngésző indulásakor</small></div><select id="startup"><option value="restore">Az előző lapok visszaállítása</option><option value="newtab">Új lap</option></select></div>
         <label class="row switch"><div><b>Könyvjelzősáv</b><small>Ctrl+Shift+B</small></div><input type="checkbox" data-k="bookmarksBar"><span class="track"><span class="knob"></span></span></label>
-        <label class="row switch"><div><b>Animált üveg háttér</b><small>A lassan mozgó aurora effekt. Bekapcsolva folyamatosan rajzol, ami üres lapon is processzort és GPU-t használ</small></div><input type="checkbox" data-k="effects"><span class="track"><span class="knob"></span></span></label>
       </div>
       <div class="card glass">
         <div class="row"><div><b>Letöltések helye</b><small id="dlDir">Alapértelmezett Letöltések mappa</small></div><button class="btn ghost sm" id="pickDir">Módosítás</button></div>
@@ -47,6 +48,46 @@
       </div>
       <div class="card glass">
         <div class="row"><div><b>Alapértelmezett böngésző</b><small id="defState">…</small></div><button class="btn primary sm" id="setDefault">Beállítás alapértelmezettként</button></div>
+      </div>
+    </section>
+
+    <!-- Megjelenés -->
+    <section data-sec="theme">
+      <header class="hero small"><h1>Megjelenés</h1><p>Saját téma: színek, háttér és üveg. Minden változás <b>azonnal</b> látszik az egész böngészőn.</p></header>
+      <div class="card glass">
+        <h3>Témák</h3>
+        <div class="presets" id="thPresets"></div>
+      </div>
+      <div class="card glass">
+        <div class="th-split">
+          <div class="th-controls">
+            <h3>Színek</h3>
+            <div class="row"><div><b>Kiemelő szín</b><small>Aktív fül, gombok, kapcsolók</small></div><label class="swatch" title="Szín választása"><input type="color" id="thA1"><span></span><code></code></label></div>
+            <div class="row"><div><b>Második szín</b><small>Átmenetek, ikonok, a pajzs</small></div><label class="swatch" title="Szín választása"><input type="color" id="thA2"><span></span><code></code></label></div>
+            <div class="row"><div><b>Díszítő szín</b><small>Jelvények, apró kiemelések</small></div><label class="swatch" title="Szín választása"><input type="color" id="thA3"><span></span><code></code></label></div>
+            <div class="row"><div><b>Háttér alapszíne</b><small>Sötét szín ajánlott, hogy a szöveg olvasható maradjon</small></div><label class="swatch" title="Szín választása"><input type="color" id="thBg"><span></span><code></code></label></div>
+            <h3>Üveg és háttér</h3>
+            <div class="row rng"><div><b>Háttérszínek erőssége</b><small>Mennyire színes a keret mögötti háttér</small></div><div class="rng-in"><input type="range" id="thTint" min="0" max="100" step="1"><output></output></div></div>
+            <div class="row rng"><div><b>Üveg fedettsége</b><small>Balra átlátszóbb, jobbra tejüvegesebb panelek</small></div><div class="rng-in"><input type="range" id="thGlass" min="0" max="100" step="1"><output></output></div></div>
+            <div class="row rng"><div><b>Elmosás</b><small>Az üveg mögötti elmosás. Kisebb érték = kevesebb GPU-munka</small></div><div class="rng-in"><input type="range" id="thBlur" min="0" max="48" step="1"><output></output></div></div>
+          </div>
+          <div class="th-side">
+            <span class="label">Előnézet</span>
+            <div class="th-preview" aria-hidden="true">
+              <div class="pv-aurora"><i class="p1"></i><i class="p2"></i><i class="p3"></i><i class="p4"></i></div>
+              <div class="pv-strip"><span class="pv-dot"></span><span class="pv-tab on"><i></i>GlassBrowser</span><span class="pv-tab"><i></i>YouTube</span></div>
+              <div class="pv-bar"><span class="pv-omni">glass://settings</span><span class="pv-shield"><svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.1 8.2 7.5 9.5 4.4-1.3 7.5-4.9 7.5-9.5V6Z"/><path d="m8.8 12 2.2 2.2 4.4-4.4"/></svg><b>12</b></span></div>
+              <div class="pv-card glass">
+                <b>Üveg panel</b><small>Így néznek ki a kártyák és a felugró menük</small>
+                <div class="pv-row"><span class="pv-btn">Gomb</span><span class="track pv-sw"><span class="knob"></span></span></div>
+              </div>
+            </div>
+            <button class="btn ghost sm" id="thReset">Vissza az alaptémára</button>
+          </div>
+        </div>
+      </div>
+      <div class="card glass">
+        <label class="row switch"><div><b>Animált üveg háttér</b><small>A lassan mozgó aurora effekt. Bekapcsolva folyamatosan rajzol, ami üres lapon is processzort és GPU-t használ</small></div><input type="checkbox" data-k="effects"><span class="track"><span class="knob"></span></span></label>
       </div>
     </section>
 

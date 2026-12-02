@@ -5,6 +5,7 @@ const { app, BrowserWindow, WebContentsView, session, nativeTheme } = require('e
 const store = require('./store');
 const history = require('./history');
 const adblock = require('./adblock');
+const theme = require('../ui/theme');
 
 const UI_DIR = path.join(__dirname, '..', 'ui');
 const PRELOAD = path.join(__dirname, '..', 'preload');
@@ -175,7 +176,7 @@ class BrowserWin {
       frame: IS_MAC,
       titleBarStyle: IS_MAC ? 'hiddenInset' : 'hidden',
       trafficLightPosition: { x: 14, y: 13 },
-      backgroundColor: incognito ? '#0b0614' : '#07071a',
+      backgroundColor: incognito ? '#0b0614' : theme.normalize(store.get().settings.data.theme).bg,
       title: 'GlassBrowser',
       icon: path.join(__dirname, '..', 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
       webPreferences: {

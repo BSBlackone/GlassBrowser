@@ -8,6 +8,7 @@ Gyors, Chromium alapú böngésző a Glass alkalmazások (GlassShare, GlassHub) 
 - **Adatok importálása** – Chrome, Brave, Edge, Opera (GX), Vivaldi, Arc, Yandex, Chromium és Firefox (Zen, LibreWolf, Waterfox): könyvjelzők, előzmények, jelszavak, sütik (bejelentkezések), bővítmények, kereső. Fájlból: jelszavak CSV, könyvjelzők HTML. Első indításkor az új lap felajánlja.
 - **Jelszókezelő** – mentés felajánlása bejelentkezés után, automatikus kitöltés, fióklista a mezőn, CSV import/export; a rendszer kulcstartójával titkosítva (Windows DPAPI, macOS Keychain).
 - **Gyorsaság** – GPU raszterizálás, QUIC, párhuzamos letöltés, előre kapcsolódás, alvó lapok, gyors indulás (csak az aktív lap töltődik be).
+- **Saját témák** – Beállítások → Megjelenés: 6 kész téma (GlassShare, Óceán, Naplemente, Smaragd, Rózsa, Éjfél), saját kiemelő színek és háttérszín, a háttérszínek erőssége, az üveg fedettsége és elmosása, élő előnézettel. A téma csak CSS-változókat állít (nincs animáció, nincs folyamatos rajzolás).
 - Fülek húzással, könyvjelzősáv, előzmények, letöltéskezelő, keresés az oldalon, inkognitó ablak, munkamenet visszaállítás, önfrissítés.
 
 ## Fejlesztés
