@@ -1,7 +1,7 @@
 // Böngészőablak és fülek: a felület (fülsáv, címsor) a BrowserWindow-ban, az oldalak WebContentsView-kban
 'use strict';
 const path = require('path');
-const { app, BrowserWindow, WebContentsView, session, nativeTheme } = require('electron');
+const { app, BrowserWindow, WebContentsView, session, nativeTheme, screen } = require('electron');
 const store = require('./store');
 const history = require('./history');
 const adblock = require('./adblock');
@@ -212,7 +212,7 @@ class Tab {
 }
 
 class BrowserWin {
-  constructor({ incognito = false, tabs = null, activeIndex = 0, bounds = null, maximized = false } = {}) {
+  constructor({ incognito = false, tabs = null, activeIndex = 0, bounds = null, maximized = false, adopt = null } = {}) {
     this.incognito = incognito;
     this.ses = hooks.sessionFor(incognito);
     this.tabs = [];
@@ -242,6 +242,7 @@ class BrowserWin {
         additionalArguments: [`--gb-incognito=${incognito ? 1 : 0}`, `--gb-platform=${process.platform}`],
       },
     });
+    this.win.on('page-title-updated', e => e.preventDefault()); // a cím a fülből jön, nem a keret HTML-jéből
     this.win.loadFile(path.join(UI_DIR, 'index.html'));
     hooks.setupWebContents(this.win.webContents, null, this);
     if (maximized) this.win.maximize();
@@ -252,7 +253,8 @@ class BrowserWin {
     this.win.on('enter-full-screen', () => { this.ui('win-state', this.winState()); this.layout(); });
     this.win.on('leave-full-screen', () => { this.ui('win-state', this.winState()); this.layout(); });
     this.win.on('blur', () => { if (this.popup && !['perm', 'pwsave'].includes(this.popup.kind)) this.closePopup('blur'); });
-    this.win.on('focus', () => { BrowserWin.lastFocused = this; });
+    this.focusedAt = Date.now();
+    this.win.on('focus', () => { BrowserWin.lastFocused = this; this.focusedAt = Date.now(); });
     this.win.on('close', () => { hooks.saveSession && hooks.saveSession(true, this); });
     this.win.on('closed', () => {
       for (const t of this.tabs) t.destroy();
@@ -268,7 +270,8 @@ class BrowserWin {
     hooks.setupWebContents(this.overlay.webContents, null, this);
     windows.add(this);
     BrowserWin.lastFocused = this;
-    if (tabs && tabs.length) {
+    if (adopt) this.adopt(adopt, 0);
+    else if (tabs && tabs.length) {
       tabs.forEach((t, i) => this.tabs.push(new Tab(this, { url: t.url, title: t.title, favicon: t.favicon, pinned: t.pinned, incognito, sleeping: i !== activeIndex })));
       this.select(this.tabs[Math.min(activeIndex, this.tabs.length - 1)].id);
     } else this.newTab({});
@@ -329,6 +332,32 @@ class BrowserWin {
     t.destroy();
     if (!this.tabs.length) { this.win.close(); return; }
     this.sendState(); this.saveSoon();
+  }
+  // fül kiemelése az ablakból úgy, hogy az oldal él tovább (másik ablakba költözik)
+  release(t) {
+    const i = this.tabs.indexOf(t); if (i < 0) return false;
+    if (t === this.active && this.htmlFs) this.exitFullscreen();
+    this.closePopup('move');
+    this.tabs.splice(i, 1);
+    this.detach(t);
+    if (this.active === t) {
+      this.active = null;
+      const next = this.tabs[i] || this.tabs[i - 1];
+      if (next) this.select(next.id);
+    }
+    if (!this.tabs.length) setImmediate(() => { if (!this.win.isDestroyed()) this.win.close(); });
+    else { this.sendState(); this.saveSoon(); }
+    return true;
+  }
+  // egy másik ablakból érkező (élő) fül befogadása
+  adopt(t, index, active = true) {
+    t.bw = this; t.opener = null; t.pinned = false;
+    const i = index == null || index < 0 ? this.tabs.length : Math.min(index, this.tabs.length);
+    this.tabs.splice(i, 0, t);
+    if (t.wc) extMove(t.wc, this.win);
+    if (active) this.select(t.id); else this.sendState();
+    if (t.wc && t.zoom !== 1) t.wc.setZoomFactor(t.zoom);
+    this.saveSoon();
   }
   reopenClosed() {
     const c = this.closed.pop(); if (!c) return;
@@ -427,6 +456,116 @@ class BrowserWin {
 }
 BrowserWin.lastFocused = null;
 
+// a bővítmények nyilvántartásában is átírjuk, melyik ablakhoz tartozik a fül
+// (a removeTab/addTab páros bezárná a lapot, ezért közvetlenül a tárolót frissítjük)
+function extMove(wc, win) {
+  try {
+    const st = hooks.extensions && hooks.extensions.ctx && hooks.extensions.ctx.store;
+    if (st && st.tabs && st.tabs.has(wc)) { st.tabToWindow.set(wc, win); st.addWindow(win); }
+  } catch {}
+}
+
+/* ---------- fül húzása ablakok között ----------
+   A felület (ui.js) jelzi, ha a fület lehúzták a fülsávról. Amíg a gomb lent van, egy kis
+   üveg „szellem” ablak követi az egeret (a lap képével). Elengedéskor:
+   - másik ablak fülsávja fölött → oda kerül, a kurzor helyére
+   - máshol → saját, új ablakot kap (ha ez volt az egyetlen fül, az ablak maga költözik)
+   A lap közben él tovább: ugyanaz a WebContents kerül át, így semmi nem töltődik újra. */
+let drag = null;
+const STRIP_H = 50;
+function dropTarget(pt, src) {
+  const list = [...windows].filter(w => w !== src && w.incognito === src.incognito && !w.win.isDestroyed() && w.win.isVisible() && !w.win.isMinimized())
+    .sort((a, b) => b.focusedAt - a.focusedAt);
+  for (const w of list) {
+    const b = w.win.getContentBounds();
+    if (pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y - 10 && pt.y <= b.y + STRIP_H) return { w, x: pt.x - b.x };
+  }
+  return null;
+}
+function ghostHtml(t) {
+  const th = theme.normalize(store.get().settings.data.theme);
+  const e = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const fav = t.favicon && /^(https?:|data:image\/)/.test(t.favicon) ? `<img class="f" src="${e(t.favicon)}">` : '<i class="f d"></i>';
+  return `<!doctype html><meta charset="utf-8"><style>
+  html,body{margin:0;background:transparent;overflow:hidden;font:12.5px "Segoe UI",system-ui,sans-serif;color:#fff;user-select:none}
+  .g{position:absolute;inset:6px;border-radius:14px;overflow:hidden;background:linear-gradient(160deg,${th.a1}55,${th.bg}ee 45%,${th.bg}f5);border:1px solid rgba(255,255,255,.18);box-shadow:inset 0 1px 0 rgba(255,255,255,.22)}
+  .h{display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;background:linear-gradient(90deg,${th.a1}66,${th.a2}33)}
+  .f{width:16px;height:16px;flex:none;border-radius:4px}.d{background:${th.a2};opacity:.7}
+  .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .s{position:absolute;left:0;right:0;top:30px;bottom:0;background:#fff center top/cover no-repeat;opacity:.95}
+  .s:not([style]){background:radial-gradient(circle at 30% 30%,${th.a1}44,transparent 60%),${th.bg}}
+  </style><div class="g"><div class="h">${fav}<span class="t">${e(t.title || t.url)}</span></div><div class="s" id="s"></div></div>`;
+}
+function dragStart(bw, { id, gx, gy } = {}) {
+  dragCancel();
+  const t = bw.get(id); if (!t) return;
+  const ghost = new BrowserWindow({
+    width: 248, height: 168, frame: false, transparent: true, resizable: false, movable: false, focusable: false,
+    skipTaskbar: true, alwaysOnTop: true, hasShadow: false, show: false, backgroundColor: '#00000000',
+    webPreferences: { sandbox: true, contextIsolation: true, spellcheck: false },
+  });
+  ghost.setIgnoreMouseEvents(true);
+  const d = drag = { bw, t, ghost, grab: { x: gx || 0, y: gy || 0 }, target: null, hintX: null };
+  const place = () => {
+    if (drag !== d || ghost.isDestroyed()) return;
+    const pt = screen.getCursorScreenPoint();
+    ghost.setPosition(Math.round(pt.x + 14), Math.round(pt.y + 12));
+    const tg = dropTarget(pt, bw);
+    if (d.target && (!tg || tg.w !== d.target)) { d.target.ui('drop-hint', null); d.target = null; d.hintX = null; }
+    if (tg && (tg.w !== d.target || Math.abs(tg.x - d.hintX) > 2)) { d.target = tg.w; d.hintX = tg.x; tg.w.ui('drop-hint', { x: tg.x }); }
+  };
+  ghost.webContents.once('did-finish-load', () => { place(); if (drag === d && !ghost.isDestroyed()) ghost.showInactive(); });
+  ghost.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(ghostHtml(t))).catch(() => {});
+  d.timer = setInterval(place, 16);
+  if (t.wc && !t.wc.isDestroyed()) t.wc.capturePage().then(img => {
+    if (drag !== d || ghost.isDestroyed() || img.isEmpty()) return;
+    const url = img.resize({ width: 480 }).toDataURL();
+    ghost.webContents.executeJavaScript(`document.getElementById('s').style.backgroundImage='url(${url})'`).catch(() => {});
+  }).catch(() => {});
+}
+function dragCancel() {
+  const d = drag; if (!d) return null;
+  drag = null;
+  clearInterval(d.timer);
+  if (d.target) d.target.ui('drop-hint', null);
+  try { if (!d.ghost.isDestroyed()) d.ghost.destroy(); } catch {}
+  return d;
+}
+async function dragEnd(bw, { id } = {}) {
+  const d = dragCancel();
+  const t = bw.get(id); if (!t) return;
+  const pt = screen.getCursorScreenPoint();
+  const tg = dropTarget(pt, bw);
+  if (tg) {
+    let idx = -1;
+    try { idx = await tg.w.win.webContents.executeJavaScript(`window.__gbDropIndex ? window.__gbDropIndex(${Math.round(tg.x)}) : -1`); } catch {}
+    if (!bw.tabs.includes(t) || tg.w.win.isDestroyed()) return;
+    bw.release(t);
+    tg.w.adopt(t, typeof idx === 'number' ? idx : -1);
+    tg.w.win.focus();
+    return;
+  }
+  const grab = d && d.bw === bw ? d.grab : { x: 120, y: 18 };
+  if (bw.tabs.length === 1) { // az egyetlen fül: maga az ablak költözik a kurzorhoz
+    if (bw.win.isFullScreen()) return;
+    if (bw.win.isMaximized()) bw.win.unmaximize();
+    bw.win.setPosition(Math.round(pt.x - grab.x), Math.round(pt.y - grab.y));
+    return;
+  }
+  toNewWindow(bw, t, { x: pt.x - Math.min(grab.x, 200), y: pt.y - grab.y });
+}
+// fül áthelyezése saját, új ablakba (húzás vagy jobb klikk menü)
+function toNewWindow(bw, t, at) {
+  if (!bw.tabs.includes(t) || bw.tabs.length < 2) return null;
+  const nb = bw.win.isMaximized() || bw.win.isFullScreen() ? bw.win.getNormalBounds() : bw.win.getBounds();
+  let x = at ? at.x : nb.x + 40, y = at ? at.y : nb.y + 40;
+  const wa = screen.getDisplayNearestPoint({ x: Math.round(at ? at.x : nb.x), y: Math.round(at ? at.y : nb.y) }).workArea;
+  const width = Math.min(nb.width, wa.width), height = Math.min(nb.height, wa.height);
+  x = Math.max(wa.x, Math.min(x, wa.x + wa.width - 120)); y = Math.max(wa.y, Math.min(y, wa.y + wa.height - 80));
+  bw.release(t);
+  return new BrowserWin({ incognito: bw.incognito, adopt: t, bounds: { x: Math.round(x), y: Math.round(y), width, height } });
+}
+
 function fromWebContents(wc) {
   for (const w of windows) {
     if (w.win.webContents === wc || w.overlay.webContents === wc) return { bw: w, tab: null };
@@ -439,4 +578,4 @@ function fromBrowserWindow(win) { for (const w of windows) if (w.win === win) re
 
 function probeResult(nonce, r) { const f = probes.get(nonce); if (f) f(r && typeof r === 'object' ? r : null); }
 
-module.exports = { probeResult, BrowserWin, Tab, windows, fromWebContents, fromBrowserWindow, NEWTAB, setHooks(h) { hooks = h; }, isInternal };
+module.exports = { dragStart, dragEnd, dragCancel, toNewWindow, probeResult, BrowserWin, Tab, windows, fromWebContents, fromBrowserWindow, NEWTAB, setHooks(h) { hooks = h; }, isInternal };

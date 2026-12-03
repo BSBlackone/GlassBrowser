@@ -551,6 +551,10 @@ function cmd(bw, name, a) {
     case 'select-index': { const tb = a === 9 ? bw.tabs[bw.tabs.length - 1] : bw.tabs[a - 1]; if (tb) bw.select(tb.id); return; }
     case 'cycle': { if (!t) return; const i = bw.tabs.indexOf(t), n = bw.tabs.length; bw.select(bw.tabs[(i + a + n) % n].id); return; }
     case 'move': return bw.move(a.id, a.to);
+    case 'tab-drag-start': return W.dragStart(bw, a);
+    case 'tab-drag-end': W.dragEnd(bw, a).catch(e => console.error('tab-drag', e)); return;
+    case 'tab-drag-cancel': W.dragCancel(); return;
+    case 'tab-to-window': { const tb = bw.get(a); if (tb) W.toNewWindow(bw, tb); return; }
     case 'reopen': return bw.reopenClosed();
     case 'navigate': {
       const tb = (a.id && bw.get(a.id)) || t;
@@ -611,6 +615,7 @@ function tabMenu(bw, id) {
     { label: 'Megkettőzés', click: () => cmd(bw, 'duplicate', id) },
     { label: t.pinned ? 'Rögzítés feloldása' : 'Rögzítés', click: () => cmd(bw, 'pin', id) },
     { label: t.muted ? 'Hang visszakapcsolása' : 'Webhely némítása', click: () => cmd(bw, 'mute', id), enabled: !!t.wc },
+    { label: 'Áthelyezés új ablakba', click: () => cmd(bw, 'tab-to-window', id), enabled: bw.tabs.length > 1 },
     { label: 'Alvó állapotba (memória felszabadítása)', click: () => cmd(bw, 'sleep-tab', id), enabled: t !== bw.active && !t.sleeping },
     { type: 'separator' },
     { label: 'Bezárás', click: () => bw.close(id) },
@@ -947,7 +952,7 @@ function saveSession(immediate, closing) {
   }
   const doSave = () => {
     const s = store.get().session;
-    s.data = { windows: list.filter(w => !w.win.isDestroyed()).map(w => w.serialize()), t: Date.now() };
+    s.data = { windows: list.filter(w => !w.win.isDestroyed() && w.tabs.length).map(w => w.serialize()), t: Date.now() };
     s.flush();
   };
   clearTimeout(saveTimer);
