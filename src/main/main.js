@@ -93,26 +93,24 @@ function openUrlsFromArgv(argv) {
 /* ---------- munkamenet (oldalak) ---------- */
 
 /* ---------- Google bejelentkezés ----------
-   A Google a beágyazott (Electron alapú) böngészőket „nem biztonságosnak” jelöli és letiltja a bejelentkezést.
-   Az accounts.google.com oldalon ezért a Firefox azonosítóját küldjük (fejlécben és a navigator.userAgent-ben is),
-   a Chromium Client Hints fejlécek nélkül – így a Google a szokásos, működő bejelentkezést adja. */
-const GOOGLE_LOGIN = /^https:\/\/accounts\.google\.com(?:[/:?#]|$)/i;
-function firefoxUA() {
-  // a Firefox 4 hetente ad ki új verziót (135: 2025-02-04) – ehhez igazodunk, hogy ne tűnjön elavultnak
-  const v = 135 + Math.max(0, Math.floor((Date.now() - Date.UTC(2025, 1, 4)) / (28 * 864e5)));
-  const os = process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64' : process.platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10.15' : 'X11; Linux x86_64';
-  return `Mozilla/5.0 (${os}; rv:${v}.0) Gecko/20100101 Firefox/${v}.0`;
-}
+   A Google letiltja a bejelentkezést („Lehetséges, hogy ez a böngésző nem biztonságos”), ha a böngésző
+   azonosítója ellentmond annak, amit a motor valójában mutat: pl. Firefox fejléc Chromium JS-sel, vagy
+   „Chrome” azonosító a Google Chrome többi jele nélkül. A működő megoldás (Orca, Freedom, t3code mérései
+   szerint is) az ŐSZINTE azonosító: a bejelentkező oldalakon az Electron eredeti, módosítatlan UA-ja megy
+   fejlécben és a navigator.userAgent-ben is, a Chromium Client Hints érintetlen, és ott semmilyen
+   oldalba injektált szkript (fingerprint-védelem, scriptletek) nem fut. Minden más oldal a tisztított UA-t kapja. */
+const GOOGLE_LOGIN = /^https:\/\/accounts\.(google|youtube)\.com(?:[/:?#]|$)/i;
+let electronUA = '';
 function loginHeaders(ses) {
-  ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*'] }, (d, cb) => {
+  ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*', 'https://accounts.youtube.com/*'] }, (d, cb) => {
     const h = d.requestHeaders;
-    for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];
-    h['User-Agent'] = firefoxUA();
+    if (electronUA) for (const k of Object.keys(h)) if (k.toLowerCase() === 'user-agent') h[k] = electronUA;
     cb({ requestHeaders: h });
   });
 }
+ipcMain.on('gb-login-ua', ev => { ev.returnValue = electronUA; });
 // A webContents.setUserAgent navigáció közben összeomlaszthatja a böngészőt, ezért a lap azonosítóját
-// (navigator.userAgent) a tab preload írja át az accounts.google.com oldalon. Itt csak a sütiket mentjük
+// (navigator.userAgent) a tab preload állítja vissza az eredetire az accounts.google.com oldalon. Itt csak a sütiket mentjük
 // azonnal lemezre a bejelentkezés után, hogy egy váratlan bezárás se vigye el őket.
 function loginUA(wc) {
   let wasLogin = false, t = null;
@@ -1037,6 +1035,7 @@ function ensureStartMenuShortcut() {
 
 app.whenReady().then(() => {
   ensureStartMenuShortcut();
+  electronUA = app.userAgentFallback;
   app.userAgentFallback = cleanUA(app.userAgentFallback);
   nativeTheme.themeSource = 'dark';
   store.init();

@@ -47,6 +47,9 @@ function loadResources() {
 }
 
 function host(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } }
+// Google bejelentkezés: ide semmit nem injektálunk és semmit nem szűrünk – a Google a módosított lapot
+// „nem biztonságos böngészőként” utasítja el (lásd main.js loginHeaders)
+const isGoogleLogin = h => h === 'accounts.google.com' || h === 'accounts.youtube.com';
 function allowed(h) { if (!h) return false; return S().allow.some(d => h === d || h.endsWith('.' + d)); }
 function useKind() { return S().annoyances ? 'full' : 'standard'; }
 
@@ -149,7 +152,7 @@ function onBeforeRequest(d, cb) {
     if (/^(chrome-extension|devtools|glass):/.test(ref)) return cb({});
     top = /^https?:/.test(ref) ? ref : d.url;
   }
-  if (!top || allowed(host(top)) || /^(glass|chrome-extension|devtools):/.test(top)) return cb({});
+  if (!top || allowed(host(top)) || isGoogleLogin(host(top)) || /^(glass|chrome-extension|devtools):/.test(top)) return cb({});
   let src = top;
   try { if (d.frame && d.frame.url && /^https?:/.test(d.frame.url)) src = d.frame.url; } catch {}
   const type = TYPES[d.resourceType] || 'other';
@@ -174,6 +177,7 @@ function setupIpc() {
     let out = null;
     try {
       const top = ev.sender && !ev.sender.isDestroyed() ? ev.sender.getURL() : url;
+      if (isGoogleLogin(host(top)) || isGoogleLogin(host(url))) { ev.returnValue = null; return; }
       const shieldsOff = allowed(host(top)) || allowed(host(url));
       const on = S().adblock && /^https?:/.test(url) && !shieldsOff;
       const e = on && S().cosmetic && ensureEngine();
