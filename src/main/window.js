@@ -83,7 +83,8 @@ class Tab {
     hooks.setupWebContents(this.wc, this);
     if (hooks.extensions && !this.incognito) hooks.extensions.addTab(this.wc, this.bw.win);
     if (navState && navState.entries && navState.entries.length && this.wc.navigationHistory.restore) {
-      this.wc.navigationHistory.restore(navState).catch(() => this.wc.loadURL(url));
+      const wc = this.wc;
+      wc.navigationHistory.restore(navState).catch(() => { if (!wc.isDestroyed()) wc.loadURL(url).catch(() => {}); });
     } else if (url) this.load(url);
   }
   load(url) {
