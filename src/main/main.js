@@ -15,7 +15,13 @@ sw('enable-zero-copy');
 sw('ignore-gpu-blocklist');
 sw('enable-quic');
 sw('enable-smooth-scrolling');
-sw('enable-features', 'ParallelDownloading,BackForwardCache,CanvasOopRasterization,PlatformHEVCDecoderSupport,ThrottleDisplayNoneAndVisibilityHiddenCrossOriginIframes,WebAssemblyLazyCompilation,LazyFrameLoading,LazyImageLoading');
+// PrefetchUseContentRefactor:start_spare_renderer/false – JAVÍTÁS (1.1.35): ha egy oldal előtölt
+// egy linket (pl. WordPress webshopok „speculation rules” előtöltése egérrel rámutatáskor), a Chromium
+// indít egy tartalék renderer folyamatot. Electron 39-ben ezt egy bővítmény háttérszkriptje (service
+// worker) is megkaphatja, amit a Chromium tilt („Unsuitable process reused for site chrome-extension://…”),
+// és azonnal leállítja az EGÉSZ böngészőt – ez zárta be a GlassBrowsert termékre kattintáskor.
+// Az előtöltés megmarad, csak a tartalék folyamat nem indul el. (Electron 44 már magától kezeli.)
+sw('enable-features', 'ParallelDownloading,BackForwardCache,CanvasOopRasterization,PlatformHEVCDecoderSupport,ThrottleDisplayNoneAndVisibilityHiddenCrossOriginIframes,WebAssemblyLazyCompilation,LazyFrameLoading,LazyImageLoading,PrefetchUseContentRefactor:start_spare_renderer/false');
 sw('disable-features', 'HardwareMediaKeyHandling,MediaSessionService');
 // MEGJEGYZÉS: a --process-per-site kapcsoló (1.1.19) a WebContentsView-knél fehér/üres lapot
 // okozott újranyitáskor (csak frissítésre töltött be), ezért eltávolítva. A memóriát a tétlen
@@ -87,26 +93,24 @@ function openUrlsFromArgv(argv) {
 /* ---------- munkamenet (oldalak) ---------- */
 
 /* ---------- Google bejelentkezés ----------
-   A Google a beágyazott (Electron alapú) böngészőket „nem biztonságosnak” jelöli és letiltja a bejelentkezést.
-   Az accounts.google.com oldalon ezért a Firefox azonosítóját küldjük (fejlécben és a navigator.userAgent-ben is),
-   a Chromium Client Hints fejlécek nélkül – így a Google a szokásos, működő bejelentkezést adja. */
-const GOOGLE_LOGIN = /^https:\/\/accounts\.google\.com(?:[/:?#]|$)/i;
-function firefoxUA() {
-  // a Firefox 4 hetente ad ki új verziót (135: 2025-02-04) – ehhez igazodunk, hogy ne tűnjön elavultnak
-  const v = 135 + Math.max(0, Math.floor((Date.now() - Date.UTC(2025, 1, 4)) / (28 * 864e5)));
-  const os = process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64' : process.platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10.15' : 'X11; Linux x86_64';
-  return `Mozilla/5.0 (${os}; rv:${v}.0) Gecko/20100101 Firefox/${v}.0`;
-}
+   A Google letiltja a bejelentkezést („Lehetséges, hogy ez a böngésző nem biztonságos”), ha a böngésző
+   azonosítója ellentmond annak, amit a motor valójában mutat: pl. Firefox fejléc Chromium JS-sel, vagy
+   „Chrome” azonosító a Google Chrome többi jele nélkül. A működő megoldás (Orca, Freedom, t3code mérései
+   szerint is) az ŐSZINTE azonosító: a bejelentkező oldalakon az Electron eredeti, módosítatlan UA-ja megy
+   fejlécben és a navigator.userAgent-ben is, a Chromium Client Hints érintetlen, és ott semmilyen
+   oldalba injektált szkript (fingerprint-védelem, scriptletek) nem fut. Minden más oldal a tisztított UA-t kapja. */
+const GOOGLE_LOGIN = /^https:\/\/accounts\.(google|youtube)\.com(?:[/:?#]|$)/i;
+let electronUA = '';
 function loginHeaders(ses) {
-  ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*'] }, (d, cb) => {
+  ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*', 'https://accounts.youtube.com/*'] }, (d, cb) => {
     const h = d.requestHeaders;
-    for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];
-    h['User-Agent'] = firefoxUA();
+    if (electronUA) for (const k of Object.keys(h)) if (k.toLowerCase() === 'user-agent') h[k] = electronUA;
     cb({ requestHeaders: h });
   });
 }
+ipcMain.on('gb-login-ua', ev => { ev.returnValue = electronUA; });
 // A webContents.setUserAgent navigáció közben összeomlaszthatja a böngészőt, ezért a lap azonosítóját
-// (navigator.userAgent) a tab preload írja át az accounts.google.com oldalon. Itt csak a sütiket mentjük
+// (navigator.userAgent) a tab preload állítja vissza az eredetire az accounts.google.com oldalon. Itt csak a sütiket mentjük
 // azonnal lemezre a bejelentkezés után, hogy egy váratlan bezárás se vigye el őket.
 function loginUA(wc) {
   let wasLogin = false, t = null;
@@ -295,7 +299,7 @@ function setupExtensions() {
         const bw = new BrowserWin({ tabs: urls.length ? urls.map(u => ({ url: u })) : null });
         return bw.win;
       },
-      removeWindow: (win) => { win.close(); },
+      removeWindow: (win) => { if (win && !win.isDestroyed()) win.close(); },
     });
     ElectronChromeExtensions.handleCRXProtocol(session.defaultSession);
     const { installChromeWebStore } = require('electron-chrome-web-store');
@@ -551,6 +555,10 @@ function cmd(bw, name, a) {
     case 'select-index': { const tb = a === 9 ? bw.tabs[bw.tabs.length - 1] : bw.tabs[a - 1]; if (tb) bw.select(tb.id); return; }
     case 'cycle': { if (!t) return; const i = bw.tabs.indexOf(t), n = bw.tabs.length; bw.select(bw.tabs[(i + a + n) % n].id); return; }
     case 'move': return bw.move(a.id, a.to);
+    case 'tab-drag-start': return W.dragStart(bw, a);
+    case 'tab-drag-end': W.dragEnd(bw, a).catch(e => console.error('tab-drag', e)); return;
+    case 'tab-drag-cancel': W.dragCancel(); return;
+    case 'tab-to-window': { const tb = bw.get(a); if (tb) W.toNewWindow(bw, tb); return; }
     case 'reopen': return bw.reopenClosed();
     case 'navigate': {
       const tb = (a.id && bw.get(a.id)) || t;
@@ -611,6 +619,7 @@ function tabMenu(bw, id) {
     { label: 'Megkettőzés', click: () => cmd(bw, 'duplicate', id) },
     { label: t.pinned ? 'Rögzítés feloldása' : 'Rögzítés', click: () => cmd(bw, 'pin', id) },
     { label: t.muted ? 'Hang visszakapcsolása' : 'Webhely némítása', click: () => cmd(bw, 'mute', id), enabled: !!t.wc },
+    { label: 'Áthelyezés új ablakba', click: () => cmd(bw, 'tab-to-window', id), enabled: bw.tabs.length > 1 },
     { label: 'Alvó állapotba (memória felszabadítása)', click: () => cmd(bw, 'sleep-tab', id), enabled: t !== bw.active && !t.sleeping },
     { type: 'separator' },
     { label: 'Bezárás', click: () => bw.close(id) },
@@ -947,7 +956,7 @@ function saveSession(immediate, closing) {
   }
   const doSave = () => {
     const s = store.get().session;
-    s.data = { windows: list.filter(w => !w.win.isDestroyed()).map(w => w.serialize()), t: Date.now() };
+    s.data = { windows: list.filter(w => !w.win.isDestroyed() && w.tabs.length).map(w => w.serialize()), t: Date.now() };
     s.flush();
   };
   clearTimeout(saveTimer);
@@ -1026,6 +1035,7 @@ function ensureStartMenuShortcut() {
 
 app.whenReady().then(() => {
   ensureStartMenuShortcut();
+  electronUA = app.userAgentFallback;
   app.userAgentFallback = cleanUA(app.userAgentFallback);
   nativeTheme.themeSource = 'dark';
   store.init();

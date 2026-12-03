@@ -82,23 +82,36 @@ function closeTab(id) {
 $('#newTab').onclick = () => gb.send('new-tab');
 $('#strip').addEventListener('dblclick', e => { if (e.target.closest('.tab, button')) return; if (gb.platform !== 'darwin') gb.send('win', 'max'); });
 
-// húzással átrendezés
+// húzással átrendezés; lefelé (vagy az ablakon kívülre) húzva a fül új ablakba kerül,
+// egy másik ablak fülsávjára ejtve pedig oda költözik
 function onTabPointer(e, el) {
   if (e.button !== 0) return;
   const id = +el.dataset.id;
   if (id !== S.active) gb.send('select', id);
-  const row = $('#tabs'), startX = e.clientX;
-  let dragging = false, raf = null;
+  const row = $('#tabs'), startX = e.clientX, startY = e.clientY;
+  const strip = $('#strip').getBoundingClientRect();
+  let dragging = false, out = false, raf = null, ended = false;
   const els = [...row.children];
   const rects = els.map(x => x.getBoundingClientRect());
   const idx = els.indexOf(el);
   let target = idx;
+  const resetOthers = () => els.forEach(x => { if (x !== el) x.style.transform = ''; });
   const move = ev => {
-    const dx = ev.clientX - startX;
-    if (!dragging && Math.abs(dx) < 5) return;
-    if (!dragging) { dragging = true; el.classList.add('dragging'); el.setPointerCapture(e.pointerId); }
+    const dx = ev.clientX - startX, dy = ev.clientY - startY;
+    if (!dragging && Math.hypot(dx, dy) < 5) return;
+    if (!dragging) { dragging = true; el.classList.add('dragging'); try { el.setPointerCapture(e.pointerId); } catch {} }
+    // „kihúzva”: a fülsáv alá/fölé vagy az ablakon kívülre került a kurzor
+    const isOut = ev.clientY > strip.bottom + 34 || ev.clientY < strip.top - 24 || ev.clientX < -16 || ev.clientX > innerWidth + 16;
+    if (isOut !== out) {
+      out = isOut;
+      el.classList.toggle('detaching', out);
+      document.body.classList.toggle('tab-detaching', out);
+      if (out) gb.send('tab-drag-start', { id, gx: Math.round(startX), gy: Math.round(startY) });
+      else gb.send('tab-drag-cancel');
+    }
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(() => {
+      if (out) { el.style.transform = ''; target = idx; resetOthers(); return; }
       el.style.transform = `translateX(${dx}px)`;
       const cx = rects[idx].left + rects[idx].width / 2 + dx;
       target = idx;
@@ -112,19 +125,47 @@ function onTabPointer(e, el) {
       });
     });
   };
-  const up = () => {
-    removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+  const finish = (cancel) => {
+    if (ended) return; ended = true;
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('keydown', key, true);
+    el.removeEventListener('lostpointercapture', lost);
     cancelAnimationFrame(raf);
     els.forEach(x => { x.style.transition = 'none'; x.style.transform = ''; });
-    el.classList.remove('dragging');
+    el.classList.remove('dragging', 'detaching');
+    document.body.classList.remove('tab-detaching');
     requestAnimationFrame(() => els.forEach(x => x.style.transition = ''));
-    if (dragging && target !== idx) {
+    if (out) { gb.send(cancel ? 'tab-drag-cancel' : 'tab-drag-end', { id }); return; }
+    if (dragging && !cancel && target !== idx) {
       const t = S.tabs.splice(idx, 1)[0]; S.tabs.splice(target, 0, t); renderTabs();
       gb.send('move', { id, to: target });
     }
   };
-  addEventListener('pointermove', move); addEventListener('pointerup', up);
+  const up = () => finish(false);
+  const lost = () => setTimeout(() => finish(false), 0); // ha az egér elengedése elveszne (pl. ablakon kívül)
+  const key = ev => { if (ev.key === 'Escape' && dragging) { ev.preventDefault(); finish(true); } };
+  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('keydown', key, true);
+  el.addEventListener('lostpointercapture', lost);
 }
+// egy másik ablakból ide húzott fül: hova kerülne (a fülek közepei alapján)
+const liveTabEls = () => [...$('#tabs').children].filter(x => !x.classList.contains('closing'));
+window.__gbDropIndex = x => {
+  const els = liveTabEls();
+  for (let i = 0; i < els.length; i++) { const r = els[i].getBoundingClientRect(); if (x < r.left + r.width / 2) return i; }
+  return els.length;
+};
+const dropMark = Object.assign(document.createElement('div'), { className: 'drop-mark' });
+gb.on('drop-hint', h => {
+  const strip = $('#strip');
+  if (!h) { strip.classList.remove('drop-target'); dropMark.remove(); return; }
+  const els = liveTabEls(), i = window.__gbDropIndex(h.x), row = $('#tabsWrap'), rr = row.getBoundingClientRect();
+  let left;
+  if (!els.length) left = 0;
+  else if (i < els.length) left = els[i].getBoundingClientRect().left - rr.left - 2;
+  else left = els[els.length - 1].getBoundingClientRect().right - rr.left + 1;
+  dropMark.style.left = Math.max(0, Math.min(rr.width - 3, left)) + 'px';
+  if (!dropMark.isConnected) row.appendChild(dropMark);
+  strip.classList.add('drop-target');
+});
 
 /* ---------- címsor ---------- */
 const addr = $('#address'), omni = $('#omni');
@@ -273,6 +314,8 @@ gb.on('win-state', s => {
 gb.on('state', st => {
   const prevActive = S.active;
   S = st;
+  // másik fülre váltáskor (pl. ideköltözött fül) a félbehagyott címsor-szerkesztés ne takarja el az új címet
+  if (prevActive !== S.active && editing && document.activeElement === addr && !addr.value.trim()) addr.blur();
   renderTabs(); renderToolbar();
   if (prevActive !== S.active && !fb.classList.contains('hidden')) closeFind();
 });
