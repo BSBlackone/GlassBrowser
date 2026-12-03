@@ -15,7 +15,13 @@ sw('enable-zero-copy');
 sw('ignore-gpu-blocklist');
 sw('enable-quic');
 sw('enable-smooth-scrolling');
-sw('enable-features', 'ParallelDownloading,BackForwardCache,CanvasOopRasterization,PlatformHEVCDecoderSupport,ThrottleDisplayNoneAndVisibilityHiddenCrossOriginIframes,WebAssemblyLazyCompilation,LazyFrameLoading,LazyImageLoading');
+// PrefetchUseContentRefactor:start_spare_renderer/false – JAVÍTÁS (1.1.35): ha egy oldal előtölt
+// egy linket (pl. WordPress webshopok „speculation rules” előtöltése egérrel rámutatáskor), a Chromium
+// indít egy tartalék renderer folyamatot. Electron 39-ben ezt egy bővítmény háttérszkriptje (service
+// worker) is megkaphatja, amit a Chromium tilt („Unsuitable process reused for site chrome-extension://…”),
+// és azonnal leállítja az EGÉSZ böngészőt – ez zárta be a GlassBrowsert termékre kattintáskor.
+// Az előtöltés megmarad, csak a tartalék folyamat nem indul el. (Electron 44 már magától kezeli.)
+sw('enable-features', 'ParallelDownloading,BackForwardCache,CanvasOopRasterization,PlatformHEVCDecoderSupport,ThrottleDisplayNoneAndVisibilityHiddenCrossOriginIframes,WebAssemblyLazyCompilation,LazyFrameLoading,LazyImageLoading,PrefetchUseContentRefactor:start_spare_renderer/false');
 sw('disable-features', 'HardwareMediaKeyHandling,MediaSessionService');
 // MEGJEGYZÉS: a --process-per-site kapcsoló (1.1.19) a WebContentsView-knél fehér/üres lapot
 // okozott újranyitáskor (csak frissítésre töltött be), ezért eltávolítva. A memóriát a tétlen
@@ -295,7 +301,7 @@ function setupExtensions() {
         const bw = new BrowserWin({ tabs: urls.length ? urls.map(u => ({ url: u })) : null });
         return bw.win;
       },
-      removeWindow: (win) => { win.close(); },
+      removeWindow: (win) => { if (win && !win.isDestroyed()) win.close(); },
     });
     ElectronChromeExtensions.handleCRXProtocol(session.defaultSession);
     const { installChromeWebStore } = require('electron-chrome-web-store');
