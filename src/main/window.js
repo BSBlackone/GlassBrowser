@@ -17,6 +17,7 @@ const RADIUS = 12;
 let hooks = {}; // main.js tölti ki: setupWebContents, extensions, sessionFor
 const windows = new Set();
 let tabSeq = 0;
+const probes = new Map(); // altatás előtti lekérdezések: nonce -> válasz-függvény
 
 function isInternal(u) { return /^glass:/i.test(u || ''); }
 function displayUrl(u) {
@@ -46,6 +47,10 @@ class Tab {
     this.view = null;
     this.wc = null;
     this.nav = null; // alvó fül előzményei
+    this.scroll = null; // altatáskor elmentett görgetési helyzet { x, y, url }
+    this.playing = false; // szól/megy-e média (némítva is) – ilyenkor nem altatjuk
+    this.subEdited = false; // egy beágyazott keretben (iframe) félbehagyott bevitel van
+    this.probing = null;
     this.sleeping = !!sleeping;
     if (!this.sleeping) this.create(this.url);
   }
@@ -73,6 +78,7 @@ class Tab {
     this.view = view;
     this.wc = view.webContents;
     this.sleeping = false;
+    this.playing = false; this.subEdited = false;
     this.bind();
     hooks.setupWebContents(this.wc, this);
     if (hooks.extensions && !this.incognito) hooks.extensions.addTab(this.wc, this.bw.win);
@@ -95,13 +101,22 @@ class Tab {
       if (e.isMainFrame && !e.isSameDocument) { this.blocked = 0; adblock.resetCount(wc.id); }
     });
     wc.on('did-navigate', (_, url, code) => {
+      this.subEdited = false; this.playing = false;
       this.url = url; this.favicon = isInternal(url) ? null : this.favicon;
       this.secure = url.startsWith('https:') ? true : url.startsWith('http:') ? false : null;
       if (code < 400) history.visit(url, wc.getTitle(), this.incognito);
       upd(); this.bw.saveSoon();
     });
-    wc.on('did-navigate-in-page', (_, url, isMain) => { if (!isMain) return; this.url = url; history.visit(url, wc.getTitle(), this.incognito); upd(); this.bw.saveSoon(); });
+    wc.on('did-navigate-in-page', (_, url, isMain) => { if (!isMain) return; if (url !== this.url) wc.send('tab:reset'); this.url = url; history.visit(url, wc.getTitle(), this.incognito); upd(); this.bw.saveSoon(); });
     wc.on('audio-state-changed', e => { this.audible = e.audible; upd(); });
+    wc.on('media-started-playing', () => { this.playing = true; });
+    wc.on('media-paused', () => { this.playing = false; });
+    // ébredés után: ha az oldal maga nem állította vissza, a mentett görgetési helyzetre ugrunk
+    wc.on('did-finish-load', () => {
+      const sc = this.scroll; if (!sc) return;
+      this.scroll = null;
+      if (sc.url === wc.getURL() && (sc.x || sc.y)) wc.send('tab:scroll', { x: sc.x, y: sc.y });
+    });
     wc.on('zoom-changed', (_, dir) => { this.setZoom(this.zoom + (dir === 'in' ? .1 : -.1)); });
     wc.on('did-fail-load', (_, code, desc, url, isMain) => {
       if (!isMain || code === -3 || code === -27) return; // megszakítva / blokkolva
@@ -123,12 +138,50 @@ class Tab {
     if (this.wc) this.wc.setZoomFactor(this.zoom);
     this.bw.sendTab(this);
   }
+  // Altatás előtt megkérdezzük az oldalt (preload): van-e félbehagyott, beírt szöveg, megy-e
+  // videó/hang, és hol tart a görgetés. Ha az oldal nem válaszol (lefagyott / nincs preload),
+  // 1,5 mp után úgy vesszük, hogy nincs akadály.
+  probe() {
+    const wc = this.wc;
+    if (!wc || wc.isDestroyed()) return Promise.resolve(null);
+    if (this.probing) return this.probing;
+    const nonce = Math.random().toString(36).slice(2);
+    this.probing = new Promise(res => {
+      const done = r => { clearTimeout(tm); probes.delete(nonce); this.probing = null; res(r); };
+      const tm = setTimeout(() => done({ timeout: true }), 1500);
+      probes.set(nonce, done);
+      try { wc.send('tab:probe', nonce); } catch { done({ timeout: true }); }
+    });
+    return this.probing;
+  }
+  // automatikus altatás: csak ha semmi nem szól ellene
+  async trySleep() {
+    if (!this.wc || this.sleeping || this === this.bw.active) return false;
+    if (this.pinned || this.audible || this.playing || this.subEdited) return false;
+    const wc = this.wc;
+    if (wc.isDestroyed() || wc.isDevToolsOpened() || (wc.isCurrentlyAudible && wc.isCurrentlyAudible())) return false;
+    const r = await this.probe();
+    if (!r || this.wc !== wc || this === this.bw.active || this.sleeping) return false;
+    if (r.dirty || r.media) return false;
+    if (!r.timeout) this.scroll = { x: r.x || 0, y: r.y || 0, url: wc.getURL() };
+    this.sleep();
+    return true;
+  }
+  // kézi altatás (jobb klikk menü): az akadályokat figyelmen kívül hagyjuk, de a görgetést megjegyezzük
+  async sleepNow() {
+    if (!this.wc || this.sleeping || this === this.bw.active) return;
+    const wc = this.wc;
+    const r = await this.probe();
+    if (this.wc !== wc || this === this.bw.active) return;
+    if (r && !r.timeout) this.scroll = { x: r.x || 0, y: r.y || 0, url: wc.getURL() };
+    this.sleep();
+  }
   sleep() {
     if (!this.wc || this.sleeping) return;
     try { this.nav = { entries: this.wc.navigationHistory.getAllEntries(), index: this.wc.navigationHistory.getActiveIndex() }; } catch { this.nav = null; }
     const v = this.view;
     this.bw.detach(this);
-    this.view = null; this.wc = null; this.sleeping = true; this.loading = false; this.audible = false;
+    this.view = null; this.wc = null; this.sleeping = true; this.loading = false; this.audible = false; this.playing = false;
     try { v.webContents.close(); } catch {}
     this.bw.sendTab(this);
   }
@@ -384,4 +437,6 @@ function fromWebContents(wc) {
 }
 function fromBrowserWindow(win) { for (const w of windows) if (w.win === win) return w; return null; }
 
-module.exports = { BrowserWin, Tab, windows, fromWebContents, fromBrowserWindow, NEWTAB, setHooks(h) { hooks = h; }, isInternal };
+function probeResult(nonce, r) { const f = probes.get(nonce); if (f) f(r && typeof r === 'object' ? r : null); }
+
+module.exports = { probeResult, BrowserWin, Tab, windows, fromWebContents, fromBrowserWindow, NEWTAB, setHooks(h) { hooks = h; }, isInternal };

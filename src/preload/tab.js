@@ -236,3 +236,58 @@ if (TOP && /^https?:$/.test(location.protocol)) (() => {
     if (b) capture(b.form || b.closest('form'));
   }, true);
 })();
+
+/* ---------- alvó lapok: mit írt be a felhasználó, megy-e média, hol tart a görgetés ---------- */
+(() => {
+  // csak a valódi (isTrusted) gépelést figyeljük – az oldal saját scriptjei vagy a jelszó-kitöltés
+  // által beírt értékek nem számítanak „félbehagyott” bevitelnek
+  const SKIP = /^(hidden|submit|button|reset|image|file|range|color|checkbox|radio)$/i;
+  let edited = new Set();
+  let reported = false;
+  const fieldOf = el => {
+    if (!el || el.nodeType !== 1) return null;
+    if (el instanceof HTMLTextAreaElement) return el;
+    if (el instanceof HTMLInputElement) return SKIP.test(el.type) ? null : el;
+    const ce = el.closest && el.closest('[contenteditable=""],[contenteditable=true],[contenteditable=plaintext-only]');
+    return ce || null;
+  };
+  const pending = el => {
+    if (!el.isConnected) return false;
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return !!el.value && el.value !== el.defaultValue && !el.disabled;
+    return !!(el.textContent || '').trim();
+  };
+  const isDirty = () => { for (const el of edited) { if (pending(el)) return true; edited.delete(el); } return false; };
+  document.addEventListener('input', e => {
+    if (!e.isTrusted) return;
+    const f = fieldOf(e.composedPath ? e.composedPath()[0] : e.target); if (!f) return;
+    edited.add(f);
+    if (!TOP && !reported && pending(f)) { reported = true; ipcRenderer.send('tab:sub-edited'); }
+  }, true);
+  // elküldés (űrlap vagy Enter egy egysoros mezőben): onnantól nem félbehagyott
+  document.addEventListener('submit', e => { for (const el of [...edited]) if (e.target.contains(el)) edited.delete(el); }, true);
+  document.addEventListener('keydown', e => { if (e.isTrusted && e.key === 'Enter' && e.target instanceof HTMLInputElement) edited.delete(e.target); }, true);
+  if (!TOP) return;
+  ipcRenderer.on('tab:reset', () => { edited = new Set(); });
+  ipcRenderer.on('tab:probe', (_, nonce) => {
+    let media = false;
+    try {
+      for (const m of document.querySelectorAll('video,audio')) if (!m.paused && !m.ended && m.readyState > 2) { media = true; break; }
+      if (document.pictureInPictureElement) media = true;
+    } catch {}
+    ipcRenderer.send('tab:probe-r', nonce, { dirty: isDirty(), media, x: Math.round(scrollX), y: Math.round(scrollY) });
+  });
+  // ébredés után vissza a régi helyre – a tartalom fokozatosan töltődik, ezért pár másodpercig
+  // újrapróbáljuk; ha a felhasználó közben maga görget, abbahagyjuk
+  ipcRenderer.on('tab:scroll', (_, p) => {
+    if (!p) return;
+    let n = 0, stop = false;
+    const quit = () => { stop = true; };
+    ['wheel', 'keydown', 'mousedown', 'touchstart'].forEach(ev => addEventListener(ev, quit, { capture: true, once: true, passive: true }));
+    const step = () => {
+      if (stop) return;
+      if (Math.abs(scrollY - p.y) > 4 || Math.abs(scrollX - p.x) > 4) scrollTo(p.x, p.y);
+      if (++n < 12 && (Math.abs(scrollY - p.y) > 4 || n < 4)) setTimeout(step, 250);
+    };
+    step();
+  });
+})();

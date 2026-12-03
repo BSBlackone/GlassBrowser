@@ -583,7 +583,7 @@ function cmd(bw, name, a) {
     case 'duplicate': { const tb = bw.get(a); if (tb) bw.newTab({ url: tb.url, index: bw.tabs.indexOf(tb) + 1 }); return; }
     case 'close-others': for (const x of bw.tabs.filter(x => x.id !== a && !x.pinned)) bw.close(x.id); return;
     case 'close-right': { const i = bw.tabs.findIndex(x => x.id === a); for (const x of bw.tabs.slice(i + 1)) bw.close(x.id); return; }
-    case 'sleep-tab': { const tb = bw.get(a); if (tb && tb !== bw.active) tb.sleep(); return; }
+    case 'sleep-tab': { const tb = bw.get(a); if (tb && tb !== bw.active) tb.sleepNow(); return; }
     case 'chrome-height': return bw.setChromeHeight(a);
     case 'win': ({ min: () => bw.win.minimize(), max: () => bw.win.isMaximized() ? bw.win.unmaximize() : bw.win.maximize(), close: () => bw.win.close() })[a]?.(); return;
     case 'popup': return bw.openPopup(a.kind, a.data);
@@ -956,6 +956,10 @@ function saveSession(immediate, closing) {
 
 /* ---------- IPC ---------- */
 function bwOf(sender) { return fromWebContents(sender).bw; }
+// altatás előtti lekérdezés válasza – csak a fül saját fő keretétől fogadjuk el
+ipcMain.on('tab:probe-r', (e, nonce, r) => { if (e.senderFrame && e.senderFrame.parent) return; if (fromWebContents(e.sender).tab) W.probeResult(String(nonce), r); });
+// beágyazott keretben (iframe) beírt, el nem küldött szöveg → a fül ne aludjon el
+ipcMain.on('tab:sub-edited', (e) => { const { tab } = fromWebContents(e.sender); if (tab) tab.subEdited = true; });
 ipcMain.on('ui:cmd', (e, name, a) => { try { cmd(bwOf(e.sender), name, a); } catch (err) { console.error('cmd', name, err); } });
 ipcMain.handle('ui:invoke', async (e, name, a) => {
   const bw = bwOf(e.sender);
@@ -1058,21 +1062,27 @@ app.whenReady().then(() => {
   // 1) idő alapján (sleepMinutes), 2) ha a memóriahasználat így is magas, a legrégebben
   //    használt háttérfüleket soron kívül is elaltatjuk (LRU), amíg a határ alá nem kerül.
   const MEM_LIMIT_KB = 900_000; // ~0,9 GB összes folyamat – efölött agresszív takarítás
-  const sleepable = t => t !== t.bw.active && !t.sleeping && t.wc && !t.audible && !t.wc.isDevToolsOpened();
+  // altatható-e elvileg (a végső döntést a Tab.trySleep hozza: rögzített, hang/videó, félbehagyott űrlap)
+  const sleepable = t => t !== t.bw.active && !t.sleeping && t.wc && !t.pinned && !t.audible && !t.playing && !t.wc.isDevToolsOpened();
   const totalMemKB = () => { try { return app.getAppMetrics().reduce((s, m) => s + ((m.memory && m.memory.workingSetSize) || 0), 0); } catch { return 0; } };
-  const sweep = () => {
-    if (!S().sleepTabs) return;
-    const lim = Date.now() - S().sleepMinutes * 60e3;
-    for (const w of windows) for (const t of w.tabs) if (sleepable(t) && t.lastActive < lim) t.sleep();
-    // memóriahatár: ha így is magas a fogyasztás, a LEGFRISSEBB háttérfülön kívül minden
-    // háttérfület elaltatunk (a lemérés az altatás után csak késéssel frissül, ezért nem
-    // fülenként mérünk, hanem csak a legfrissebbet hagyjuk ébren)
-    if (totalMemKB() > MEM_LIMIT_KB) {
-      const cands = [];
-      for (const w of windows) for (const t of w.tabs) if (sleepable(t)) cands.push(t);
-      cands.sort((a, b) => b.lastActive - a.lastActive); // legfrissebb elöl
-      for (let i = 1; i < cands.length; i++) cands[i].sleep();
-    }
+  let sweeping = false;
+  const sweep = async () => {
+    if (!S().sleepTabs || sweeping) return;
+    sweeping = true;
+    try {
+      const lim = Date.now() - (+S().sleepMinutes || 5) * 60e3;
+      const due = [];
+      for (const w of windows) for (const t of w.tabs) if (sleepable(t) && t.lastActive < lim) due.push(t);
+      for (const t of due) await t.trySleep().catch(() => false);
+      // memóriahatár: ha így is magas a fogyasztás, a LEGFRISSEBB háttérfülön kívül minden
+      // altatható háttérfület elaltatunk (a lemérés az altatás után csak késéssel frissül)
+      if (totalMemKB() > MEM_LIMIT_KB) {
+        const cands = [];
+        for (const w of windows) for (const t of w.tabs) if (sleepable(t)) cands.push(t);
+        cands.sort((a, b) => b.lastActive - a.lastActive); // legfrissebb elöl
+        for (let i = 1; i < cands.length; i++) await cands[i].trySleep().catch(() => false);
+      }
+    } finally { sweeping = false; }
   };
   setInterval(sweep, 20e3);
   // amikor az ablak fókuszt veszt, kis idő után takarítunk (háttérben kevesebb RAM)
