@@ -57,6 +57,7 @@ function init() {
       ytQuality: '1080',
       downloadDir: '',
       askDownload: false,
+      theme: { preset: 'glass' }, // saját téma: kiemelő színek, háttér, üveg (lásd ui/theme.js)
       effects: false, // animált aurora háttér – alapból KI: folyamatos újrarajzolás = processzor/GPU
       perms: {}, // origin -> { media: true, geolocation: false, ... }
       blockedTotal: 0,
