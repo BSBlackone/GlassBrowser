@@ -143,7 +143,10 @@ const YT_SCRIPT = `(function(){
     try {
       var p = document.getElementById('movie_player');
       if (!p || typeof p.getVideoData !== 'function') return;
-      var vd = p.getVideoData() || {}, id = vd.video_id || '';
+      // hibánál a lejátszó elfelejtheti a videó azonosítóját → a címből / az utolsó ismertből
+      var vd = {}; try { vd = p.getVideoData() || {}; } catch(e){}
+      var id = vd.video_id || '';
+      if (!id) { try { id = new URLSearchParams(location.search).get('v') || ''; } catch(e){} if (!id) { var seg = location.pathname.split('/'); if (/^(shorts|live|embed)$/.test(seg[1] || '')) id = seg[2] || ''; } if (!id) id = rec.id || ''; }
       if (!id) return;
       var now = Date.now();
       if (id !== rec.id) { rec = { id: id, t: 0, n: 0, at: 0, since: now, stuck: 0 }; }
@@ -153,7 +156,7 @@ const YT_SCRIPT = `(function(){
       var ad = p.classList.contains('ad-showing');
       if (!shown) {
         // a legutóbbi valódi (nem reklám) lejátszási pozíció – közvetlenül a videóelemből (pontos)
-        if (!ad && v && v.currentTime > 1 && !v.seeking) rec.t = v.currentTime;
+        if (!ad && v && v.currentTime > 1 && !v.seeking) { rec.t = v.currentTime; if (rec.n && Date.now() - rec.at > 60000) rec.n = 0; }
         // „fekete lejátszó”: a lejátszás el van indítva (nem szünetel), de 7 mp alatt sem jött egy
         // képkocka sem (readyState 0, nincs forrás) → ugyanúgy helyben újratöltjük. A letiltott
         // automatikus lejátszásnál a videó szünetel (paused), ezt nem tekintjük elakadásnak.
