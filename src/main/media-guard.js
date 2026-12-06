@@ -19,6 +19,7 @@ function init({ store, crashLog, fromWebContents, gpuMode, isYouTube, host }) {
   let gpuStepped = false; // egy indításon belül csak egyszer lépünk lejjebb
   let gpuCrashes = 0;
   let diagLogged = false;
+  let ytCleared = false;
 
   function notice(wc, kind, text) {
     try {
@@ -35,6 +36,7 @@ function init({ store, crashLog, fromWebContents, gpuMode, isYouTube, host }) {
     try {
       const g = await app.getGPUInfo('basic');
       const dev = (g.gpuDevice || []).map(d => `${d.vendorId}:${d.deviceId} ${d.driverVendor || ''} ${d.driverVersion || ''}${d.active ? ' (aktív)' : ''}`).join(' | ');
+      try { const ex = require('electron').session.fromPartition('persist:glass').extensions; const l = ex && ex.getAllExtensions ? ex.getAllExtensions() : []; crashLog('extensions', l.map(e => e.name + ' ' + e.version).join(' | ') || '-'); } catch {}
       crashLog('gpu-info', `${dev} ${process.platform} ${process.getSystemVersion ? process.getSystemVersion() : ''} v${app.getVersion()}`);
     } catch {}
   }
@@ -72,6 +74,19 @@ function init({ store, crashLog, fromWebContents, gpuMode, isYouTube, host }) {
       // 2) kompatibilis módban sem indul: a reklámszűrést NEM kapcsoljuk ki (a felhasználó reklám
       //    nélkül akarja), csak naplózunk – a hibanaplo.txt alapján lehet célzottan javítani.
       //    A grafikus mód csak dekódolási hibánál ('decode') vagy GPU-összeomlásnál vált.
+      // 2) a privát ablakban megy, a normál profilban nem → a YouTube profilban tárolt adatai
+      //    (service worker, gyorsítótár, localStorage, IndexedDB – pl. a régi verziók idejéből
+      //    megjegyzett lejátszó-/kodek-beállítások) akasztják meg. Ezeket töröljük, a SÜTIKET NEM
+      //    (a bejelentkezés megmarad), majd újratöltünk. Indításonként egyszer.
+      if (kind === 'start' && !ytCleared && wc.session && wc.session.clearData) {
+        ytCleared = true;
+        const origins = ['https://www.youtube.com', 'https://m.youtube.com', 'https://youtube.com', 'https://music.youtube.com'];
+        wc.session.clearData({ origins, dataTypes: ['backgroundFetch', 'cache', 'fileSystems', 'indexedDB', 'localStorage', 'serviceWorkers', 'webSQL'] })
+          .catch(e => crashLog('media-guard', 'clearData ' + e))
+          .finally(() => { crashLog('media-guard', 'youtube site data cleared (cookies kept)'); try { if (!wc.isDestroyed()) wc.reload(); } catch {} });
+        notice(wc, 'info', 'A YouTube lejátszó még mindig nem indult el, ezért töröltem a YouTube tárolt adatait ebben a profilban (a bejelentkezésed megmarad), és újratöltöttem a lapot.');
+        return;
+      }
       if (kind === 'start') return;
       stepGpu(wc, kind);
     } catch (e) { crashLog('media-guard', e); }
