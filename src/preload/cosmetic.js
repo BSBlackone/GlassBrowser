@@ -81,6 +81,10 @@ const { ipcRenderer, webFrame } = require('electron');
           return { rs: v.readyState, ns: v.networkState, ct: +v.currentTime.toFixed(2), ahead: +ahead.toFixed(1), paused: v.paused, err: v.error ? v.error.code + ' ' + (v.error.message || '') : 0, w: v.videoWidth, h: v.videoHeight, src: v.src ? v.src.slice(0, 5) : '', cls: [...cl].filter(c => /mode|ad-|error/.test(c)).join(' '), yterr: e && e.offsetParent ? (e.textContent || '').trim().slice(0, 120) : '' };
         };
         const report = kind => { sent = true; try { ipcRenderer.send('gb-yt-stall', kind, info()); } catch {} };
+        // A YouTube saját hibaüzenete („Hiba történt. Frissíts…”) NEM elakadt lejátszó: ezt a YouTube
+        // dönti el (pl. videó közbeni reklámszünetnél), és a fő világbeli script (yt-adblock.js)
+        // helyben újratölti a videót ugyanonnan. Itt nem váltunk módot miatta (1.1.42).
+        { const ye = p.querySelector('.ytp-error'); if (ye && ye.offsetParent) { zeroT = 0; lastT = now; return; } }
         if (v.error && (v.error.code === 3 || v.error.code === 4) && !cl.contains('ad-showing')) return report('decode');
         // a felhasználó maga állította meg (nem a „még el sem indult” állapot)
         const userPaused = cl.contains('paused-mode') && !cl.contains('unstarted-mode');

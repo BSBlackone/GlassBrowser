@@ -107,6 +107,10 @@ function init() {
   if (sd.sleepMinutes === 30 || sd.sleepMinutes === 8) { sd.sleepMinutes = 5; stores.settings.save(); }
   // migráció (1.1.32): az animált háttér folyamatosan rajzolt (üres lapon is ~10% CPU) – egyszer
   // mindenkinél kikapcsoljuk; a beállításokban vissza lehet kapcsolni
+  // migráció (1.1.42): az 1.1.40–41 lejátszó-őre a YouTube saját „Hiba történt” üzenetére is
+  // bekapcsolta a kompatibilis módot, ami után a videó közbeni reklámok megjelentek és hibára
+  // futottak. Egyszer mindenkinél visszaállítjuk (ha kell, a lejátszó-őr újra bekapcsolja).
+  if (!sd.ytCompatReset142) { sd.ytCompat = false; sd.ytCompatReset142 = true; stores.settings.save(); }
   if (!sd.effectsOff132) { sd.effects = false; sd.effectsOff132 = true; stores.settings.save(); }
   return stores;
 }
