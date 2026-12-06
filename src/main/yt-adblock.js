@@ -131,7 +131,34 @@ const YT_SCRIPT = `(function(){
     } catch(e){}
   }
 
-  function act(){ skipAd(); hookPlayer(); antiDetect(); hideToast(); }
+  function act(){ skipAd(); hookPlayer(); antiDetect(); hideToast(); recover(); }
+
+  // 6) „Hiba történt. Frissíts, vagy próbáld újra később.” videó KÖZBEN (1.1.42): a YouTube néha
+  //    (főleg videó közbeni reklámszünetnél) hibára fut. Ilyenkor a lejátszó saját API-jával
+  //    helyben újratöltjük a videót onnan, ahol tartott – mintha a felhasználó frissítene és
+  //    visszatekerne. Videónként legfeljebb 3-szor, hogy ne legyen végtelen kör.
+  var rec = { id: '', t: 0, n: 0, at: 0 };
+  function recover(){
+    try {
+      var p = document.getElementById('movie_player');
+      if (!p || typeof p.getVideoData !== 'function') return;
+      var vd = p.getVideoData() || {}, id = vd.video_id || '';
+      if (!id) return;
+      if (id !== rec.id) { rec = { id: id, t: 0, n: 0, at: 0 }; }
+      var err = p.querySelector('.ytp-error');
+      var shown = err && err.offsetParent;
+      if (!shown) {
+        // a legutóbbi valódi (nem reklám) lejátszási pozíció
+        if (!p.classList.contains('ad-showing') && typeof p.getCurrentTime === 'function') { var ct = p.getCurrentTime(); if (ct > 1) rec.t = ct; }
+        return;
+      }
+      var now = Date.now();
+      if (rec.n >= 3 || now - rec.at < 8000) return;
+      rec.n++; rec.at = now;
+      var start = Math.max(0, Math.floor(rec.t) - 1);
+      if (typeof p.loadVideoById === 'function') p.loadVideoById({ videoId: id, startSeconds: start });
+    } catch(e){}
+  }
 
   // 5) a „Megszakításokat tapasztalsz?" (Experiencing interruptions?) felugró a bal alsó sarokban –
   //    csak ezt az egy üzenetet rejtjük el (a többi értesítés, pl. „Mentve a lejátszási listába" marad)
