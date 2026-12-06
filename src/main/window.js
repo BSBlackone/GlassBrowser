@@ -5,6 +5,7 @@ const { app, BrowserWindow, WebContentsView, session, nativeTheme, screen } = re
 const store = require('./store');
 const history = require('./history');
 const adblock = require('./adblock');
+const { isYouTube } = require('./yt-adblock');
 const theme = require('../ui/theme');
 
 const UI_DIR = path.join(__dirname, '..', 'ui');
@@ -116,6 +117,13 @@ class Tab {
       upd(); this.bw.saveSoon();
     });
     wc.on('did-navigate-in-page', (_, url, isMain) => { if (!isMain) return; if (url !== this.url) wc.send('tab:reset'); this.url = url; history.visit(url, wc.getTitle(), this.incognito); upd(); this.bw.saveSoon(); });
+    // YouTube: a Chrome a YouTube-on alapból engedi az automatikus lejátszást (beépített lista), nálunk
+    // viszont az autoplay csak felhasználói művelet után megy → a közvetlenül megnyitott videó (címsor,
+    // link, keresőtalálat) fekete lejátszóval, hang nélkül állt. Itt a YouTube dokumentuma megkapja a
+    // „felhasználói aktivációt”, így a videó a Chrome-hoz hasonlóan magától elindul. Más oldalakon
+    // az autoplay továbbra is tiltva marad.
+    const ytActivate = () => { try { if (!wc.isDestroyed() && isYouTube(adblock.host(wc.getURL()))) wc.executeJavaScript('void 0', true).catch(() => {}); } catch {} };
+    wc.on('dom-ready', ytActivate);
     wc.on('audio-state-changed', e => { this.audible = e.audible; upd(); });
     wc.on('media-started-playing', () => { this.playing = true; });
     wc.on('media-paused', () => { this.playing = false; });

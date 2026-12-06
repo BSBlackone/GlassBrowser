@@ -102,6 +102,7 @@
         <label class="row switch"><div><b>Fingerprinting elleni védelem</b><small>Mint a Brave: a canvas, WebGL, hang és CPU-adatok oldalanként eltérő, apró zajt kapnak, így a követők nem ismernek fel oldalakon át</small></div><input type="checkbox" data-k="fingerprint"><span class="track"><span class="knob"></span></span></label>
         <label class="row switch"><div><b>Követő linkek és paraméterek tisztítása</b><small>A követő átirányítók átugrása és az fbclid, gclid … paraméterek levágása (Brave debounce + query filter)</small></div><input type="checkbox" data-k="trackingLinks"><span class="track"><span class="knob"></span></span></label>
         <label class="row switch"><div><b>Álcázott követők leleplezése (CNAME)</b><small>Az oldal saját aldomainjének álcázott követőket DNS-sel is ellenőrzi</small></div><input type="checkbox" data-k="cname"><span class="track"><span class="knob"></span></span></label>
+        <label class="row switch"><div><b>YouTube kompatibilis mód</b><small>Ha a YouTube lejátszó fekete marad: YouTube-on nem írjuk át a lejátszó adatait (a reklám némítása és átugrása marad). Magától bekapcsol, ha a lejátszó nem indul el.</small></div><input type="checkbox" data-k="ytCompat"><span class="track"><span class="knob"></span></span></label>
       </div>
       <div class="card glass"><h3>Kivételek</h3><p class="hint">Ezeken az oldalakon a GlassShield ki van kapcsolva (a címsor melletti pajzzsal állítható).</p><div id="allowList" class="list"></div></div>
     </section>
@@ -130,8 +131,10 @@
         <label class="row switch"><div><b>Alvó lapok</b><small>A háttérben régóta nem használt lapok elalszanak: nem használnak memóriát és processzort. Kattintásra azonnal visszatérnek, ugyanott, ahol abbahagytad. A fülön kis hold jelzi, ha egy lap alszik.</small></div><input type="checkbox" data-k="sleepTabs"><span class="track"><span class="knob"></span></span></label>
         <div class="row"><div><b>Elalvás ennyi idő után</b><small>Nem alszik el: a rögzített lap, ami hangot vagy videót játszik le (némítva is), és ahol félbehagyott, el nem küldött szöveget írtál be</small></div><select id="sleepMinutes"><option value="1">1 perc</option><option value="2">2 perc</option><option value="5">5 perc</option><option value="10">10 perc</option><option value="15">15 perc</option><option value="30">30 perc</option><option value="60">1 óra</option><option value="180">3 óra</option></select></div>
         <label class="row switch"><div><b>Előre kapcsolódás</b><small>Gépelés közben a legvalószínűbb oldalhoz előre felépíti a kapcsolatot (DNS + TLS)</small></div><input type="checkbox" data-k="preconnect"><span class="track"><span class="knob"></span></span></label>
+        <div class="row"><div><b>Grafikus gyorsítás</b><small>Ha a videók feketék vagy akadnak, válts „Biztonságos” módra. Ha a böngésző maga észleli a hibát, magától vált. Újraindítás után él.</small></div><select id="gpu"><option value="auto">Automatikus (ajánlott)</option><option value="safe">Biztonságos (videó szoftveres dekódolással)</option><option value="off">Kikapcsolva</option></select></div>
+        <div class="row hidden" id="gpuRestartRow"><div><b>Újraindítás szükséges</b><small>A grafikus mód a böngésző újraindítása után változik meg</small></div><button class="btn primary sm" id="gpuRestart">Újraindítás most</button></div>
       </div>
-      <p class="hint">Mindig bekapcsolva: GPU raszterizálás, QUIC/HTTP3, párhuzamos letöltés, back/forward gyorsítótár, lusta kép- és keretbetöltés, a háttérben lévő lapok lassítása, és indításkor csak az aktív lap töltődik be.</p>
+      <p class="hint">Mindig bekapcsolva: GPU raszterizálás (ahol a videókártya megbízható), QUIC/HTTP3, párhuzamos letöltés, back/forward gyorsítótár, lusta kép- és keretbetöltés, a háttérben lévő lapok lassítása, és indításkor csak az aktív lap töltődik be.</p>
     </section>
 
     <!-- YouTube és GlassHub -->
