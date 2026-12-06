@@ -133,7 +133,8 @@ const YT_SCRIPT = `(function(){
 
   function act(){ skipAd(); hookPlayer(); antiDetect(); hideToast(); recover(); }
 
-  // 6) „Hiba történt. Frissíts, vagy próbáld újra később.” videó KÖZBEN (1.1.42): a YouTube néha
+  // 6) „Hiba történt. Frissíts, vagy próbáld újra később.” videó KÖZBEN (1.1.42), illetve a
+  //    fekete, el nem induló lejátszó (1.1.43): a YouTube néha
   //    (főleg videó közbeni reklámszünetnél) hibára fut. Ilyenkor a lejátszó saját API-jával
   //    helyben újratöltjük a videót onnan, ahol tartott – mintha a felhasználó frissítene és
   //    visszatekerne. Videónként legfeljebb 3-szor, hogy ne legyen végtelen kör.
@@ -144,18 +145,25 @@ const YT_SCRIPT = `(function(){
       if (!p || typeof p.getVideoData !== 'function') return;
       var vd = p.getVideoData() || {}, id = vd.video_id || '';
       if (!id) return;
-      if (id !== rec.id) { rec = { id: id, t: 0, n: 0, at: 0 }; }
+      var now = Date.now();
+      if (id !== rec.id) { rec = { id: id, t: 0, n: 0, at: 0, since: now, stuck: 0 }; }
       var err = p.querySelector('.ytp-error');
       var shown = err && err.offsetParent;
+      var v = p.querySelector('video.html5-main-video') || p.querySelector('video');
+      var ad = p.classList.contains('ad-showing');
       if (!shown) {
-        // a legutóbbi valódi (nem reklám) lejátszási pozíció
-        if (!p.classList.contains('ad-showing') && typeof p.getCurrentTime === 'function') { var ct = p.getCurrentTime(); if (ct > 1) rec.t = ct; }
-        return;
+        // a legutóbbi valódi (nem reklám) lejátszási pozíció – közvetlenül a videóelemből (pontos)
+        if (!ad && v && v.currentTime > 1 && !v.seeking) rec.t = v.currentTime;
+        // „fekete lejátszó”: a lejátszás el van indítva (nem szünetel), de 7 mp alatt sem jött egy
+        // képkocka sem (readyState 0, nincs forrás) → ugyanúgy helyben újratöltjük. A letiltott
+        // automatikus lejátszásnál a videó szünetel (paused), ezt nem tekintjük elakadásnak.
+        if (v && !ad && !document.hidden && !v.paused && v.readyState === 0 && v.currentTime === 0) { if (!rec.stuck) rec.stuck = now; }
+        else rec.stuck = 0;
+        if (!(rec.stuck && now - rec.stuck > 7000)) return;
       }
-      var now = Date.now();
       if (rec.n >= 3 || now - rec.at < 8000) return;
-      rec.n++; rec.at = now;
-      var start = Math.max(0, Math.floor(rec.t) - 1);
+      rec.n++; rec.at = now; rec.stuck = 0;
+      var start = Math.max(0, rec.t - 0.5);
       if (typeof p.loadVideoById === 'function') p.loadVideoById({ videoId: id, startSeconds: start });
     } catch(e){}
   }
