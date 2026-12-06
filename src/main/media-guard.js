@@ -69,7 +69,10 @@ function init({ store, crashLog, fromWebContents, gpuMode, isYouTube, host }) {
         notice(wc, 'info', 'A YouTube lejátszó nem indult el, ezért YouTube kompatibilis módra váltottam és újratöltöttem a lapot. A reklámok némítása és átugrása továbbra is működik. (Beállítások → GlassShield)');
         return;
       }
-      // 2) dekódolás / továbbra sem indul → grafikus mód
+      // 2) kompatibilis módban sem indul: a reklámszűrést NEM kapcsoljuk ki (a felhasználó reklám
+      //    nélkül akarja), csak naplózunk – a hibanaplo.txt alapján lehet célzottan javítani.
+      //    A grafikus mód csak dekódolási hibánál ('decode') vagy GPU-összeomlásnál vált.
+      if (kind === 'start') return;
       stepGpu(wc, kind);
     } catch (e) { crashLog('media-guard', e); }
   });

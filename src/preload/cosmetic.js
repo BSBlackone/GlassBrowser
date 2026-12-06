@@ -71,7 +71,9 @@ const { ipcRenderer, webFrame } = require('electron');
         if (document.hidden || !/^\/(watch|shorts\/|embed\/|live\/)/.test(location.pathname)) { lastT = now; zeroT = 0; return; }
         const p = document.querySelector('#movie_player, .html5-video-player');
         const v = p && (p.querySelector('video.html5-main-video') || p.querySelector('video'));
-        if (!v) return;
+        // „reklámblokkolót használsz” párbeszéd → a YouTube ezen a fiókon bünteti a blokkolást
+        if (document.querySelector('ytd-enforcement-message-view-model') && now - t0 > 3000) { sent = true; try { ipcRenderer.send('gb-yt-stall', 'start', { enforcement: true }); } catch {} return; }
+        if (!v) { if (now - t0 > 20000 && navigator.onLine) { sent = true; try { ipcRenderer.send('gb-yt-stall', 'start', { noVideo: true, player: !!p }); } catch {} } return; }
         const cl = p.classList;
         const info = () => {
           let ahead = 0; try { for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + .1 && v.buffered.end(i) > v.currentTime) ahead = v.buffered.end(i) - v.currentTime; } catch {}
@@ -80,9 +82,11 @@ const { ipcRenderer, webFrame } = require('electron');
         };
         const report = kind => { sent = true; try { ipcRenderer.send('gb-yt-stall', kind, info()); } catch {} };
         if (v.error && (v.error.code === 3 || v.error.code === 4) && !cl.contains('ad-showing')) return report('decode');
-        const intent = cl.contains('playing-mode') || cl.contains('buffering-mode');
-        // 'start': játszani akar, de semmi adat
-        if (intent && v.readyState === 0) { if (!zeroT) zeroT = now; if (now - zeroT > 20000 && now - t0 > 20000 && navigator.onLine) return report('start'); }
+        // a felhasználó maga állította meg (nem a „még el sem indult” állapot)
+        const userPaused = cl.contains('paused-mode') && !cl.contains('unstarted-mode');
+        // 'start': 15 mp alatt egyetlen képkocka sem jött, és nem a felhasználó állította meg (az
+        // autoplay a YouTube-on engedélyezett, tehát a videónak magától el kellene indulnia)
+        if (!userPaused && !cl.contains('ad-showing') && v.readyState < 2 && v.currentTime === 0) { if (!zeroT) zeroT = now; if (now - zeroT > 15000 && now - t0 > 15000 && navigator.onLine) return report('start'); }
         else zeroT = 0;
         // 'decode': halad-e a videó, ha van előre puffer
         if (v.paused || v.ended || v.seeking || v.playbackRate === 0) { last = v.currentTime; lastT = now; return; }
