@@ -95,6 +95,38 @@ const YT_SCRIPT = `(function(){
   } catch(e){}
   } // STRIP vége
 
+  // 1d) videó közbeni reklámszünet (1.1.43): amikor a lejátszó egy reklám helyéhez ér, lekéri a
+  //     /youtubei/v1/player/ad_break végpontot. Ezt a hálózati szűrő (EasyList) blokkolja → a kérés
+  //     hibával zárul → a lejátszó „Hiba történt” üzenettel leáll, mindig ugyanott. Itt a kérést
+  //     még a hálózat előtt megválaszoljuk egy üres (reklám nélküli) válasszal: a lejátszó azt hiszi,
+  //     nincs reklám, és megy tovább.
+  function isAdBreak(u){ return typeof u === 'string' && u.indexOf('/youtubei/v1/player/ad_break') >= 0; }
+  var EMPTY_AB = '{"responseContext":{}}';
+  try {
+    var of2 = window.fetch;
+    if (of2) window.fetch = function(input, init){
+      var u = (typeof input === 'string') ? input : (input && input.url) || '';
+      if (isAdBreak(u)) return Promise.resolve(new Response(EMPTY_AB, { status: 200, headers: { 'content-type': 'application/json; charset=UTF-8' } }));
+      return of2.apply(this, arguments);
+    };
+  } catch(e){}
+  try {
+    var XP2 = XMLHttpRequest.prototype, xOpen = XP2.open, xSend = XP2.send;
+    XP2.open = function(method, url){ try { this.__gbAB = isAdBreak(String(url)); } catch(e){} return xOpen.apply(this, arguments); };
+    XP2.send = function(){
+      if (!this.__gbAB) return xSend.apply(this, arguments);
+      var x = this;
+      setTimeout(function(){
+        try {
+          var def = function(k, v){ Object.defineProperty(x, k, { configurable: true, get: function(){ return v; } }); };
+          def('readyState', 4); def('status', 200); def('statusText', 'OK'); def('responseText', EMPTY_AB);
+          def('response', x.responseType === 'json' ? JSON.parse(EMPTY_AB) : EMPTY_AB); def('responseURL', '');
+          x.dispatchEvent(new Event('readystatechange')); x.dispatchEvent(new ProgressEvent('load')); x.dispatchEvent(new ProgressEvent('loadend'));
+        } catch(e){}
+      }, 0);
+    };
+  } catch(e){}
+
   // 2) a mégis elinduló hirdetések kezelése – KIZÁRÓLAG a YouTube saját „Reklám átugrása"
   //    gombjának megnyomásával. SOHA nem állítjuk a videó idejét/sebességét, mert az – ha a
   //    lejátszó állapotát tévesen reklámnak nézzük – a normál videót a végére ugratja (fekete
