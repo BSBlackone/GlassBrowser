@@ -149,7 +149,7 @@ const YT_SCRIPT = `(function(){
       if (!id) { try { id = new URLSearchParams(location.search).get('v') || ''; } catch(e){} if (!id) { var seg = location.pathname.split('/'); if (/^(shorts|live|embed)$/.test(seg[1] || '')) id = seg[2] || ''; } if (!id) id = rec.id || ''; }
       if (!id) return;
       var now = Date.now();
-      if (id !== rec.id) { rec = { id: id, t: 0, n: 0, at: 0, since: now, stuck: 0 }; }
+      if (id !== rec.id) { rec = { id: id, t: 0, n: 0, at: 0, since: now, stuck: 0 }; p.classList.remove('gb-show-err'); }
       var err = p.querySelector('.ytp-error');
       var shown = err && err.offsetParent;
       var v = p.querySelector('video.html5-main-video') || p.querySelector('video');
@@ -163,6 +163,17 @@ const YT_SCRIPT = `(function(){
         if (v && !ad && !document.hidden && !v.paused && v.readyState === 0 && v.currentTime === 0) { if (!rec.stuck) rec.stuck = now; }
         else rec.stuck = 0;
         if (!(rec.stuck && now - rec.stuck > 7000)) return;
+      }
+      if (shown) {
+        // valódi, végleges hiba (pl. nem elérhető / korhatáros / bejelentkezés kell): ezt megmutatjuk
+        var ps = null; try { ps = p.getPlayerResponse && (p.getPlayerResponse() || {}).playabilityStatus; } catch(e){}
+        var real = ps && ps.status && ps.status !== 'OK';
+        // naplózás (a preload elküldi a hibanaplo.txt-be): miért dobta a YouTube
+        if (now - (rec.logAt || 0) > 5000) {
+          rec.logAt = now;
+          try { document.documentElement.setAttribute('data-gb-yterr', JSON.stringify({ id: id, t: Math.round(rec.t), n: rec.n, ps: ps ? { status: ps.status, reason: ps.reason, errorCode: ps.errorCode } : null, cls: String(p.className).split(' ').filter(function(c){ return /mode|ad-/.test(c); }).join(' '), msg: (err.textContent || '').trim().slice(0, 80), at: now })); } catch(e){}
+        }
+        if (real || rec.n >= 3) { p.classList.add('gb-show-err'); return; }
       }
       if (rec.n >= 3 || now - rec.at < 8000) return;
       rec.n++; rec.at = now; rec.stuck = 0;
@@ -218,9 +229,13 @@ const YT_SCRIPT = `(function(){
   // elrejtő CSS a hirdetés-overlayekre + ha mégis elindulna egy videóreklám, a lejátszó képét
   //    azonnal elfeketítjük (amíg a skipAd átugorja), hogy a reklám egy pillanatra se látszódjon
   try {
-    var css = '.ytp-ad-overlay-container,.ytp-ad-overlay-slot,.ytp-ad-progress-list,#masthead-ad,ytd-promoted-sparkles-web-renderer,ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-banner-promo-renderer,ytd-statement-banner-renderer,ytd-display-ad-renderer,.ytd-companion-slot-renderer{display:none!important}';
-    var s = document.createElement('style'); s.textContent = css;
-    (document.head || document.documentElement).appendChild(s);
+    var css = '.ytp-ad-overlay-container,.ytp-ad-overlay-slot,.ytp-ad-progress-list,#masthead-ad,ytd-promoted-sparkles-web-renderer,ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-banner-promo-renderer,ytd-statement-banner-renderer,ytd-display-ad-renderer,.ytd-companion-slot-renderer{display:none!important}' +
+      // az átmeneti „Hiba történt” üzenet nem látszik, amíg helyben újratöltünk (lásd recover)
+      '.html5-video-player:not(.gb-show-err) .ytp-error{visibility:hidden!important}';
+    // a script nagyon korán fut: lehet, hogy még nincs <html> elem → később tesszük be
+    var addCss = function(){ try { if (document.getElementById('gb-yt-css')) return true; var root = document.head || document.documentElement; if (!root) return false; var s = document.createElement('style'); s.id = 'gb-yt-css'; s.textContent = css; root.appendChild(s); return true; } catch(e){ return false; } };
+    if (!addCss()) document.addEventListener('readystatechange', addCss);
+    document.addEventListener('DOMContentLoaded', addCss);
   } catch(e){}
 })();`;
 

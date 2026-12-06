@@ -62,9 +62,12 @@ const { ipcRenderer, webFrame } = require('electron');
      Csak látható lapon számol (a háttérben a Chromium szándékosan nem dekódol), lassú hálózatot
      nem tekint hibának (ahhoz kell a puffer), és oldalanként legfeljebb egyszer jelez. */
   function ytWatch() {
-    let href = '', t0 = 0, last = -1, lastT = 0, zeroT = 0, sent = false;
+    let href = '', t0 = 0, last = -1, lastT = 0, zeroT = 0, sent = false, lastErr = '';
     setInterval(() => {
       try {
+        // a fő világbeli script hibajelentése → hibanaplo.txt
+        const ye = document.documentElement.getAttribute('data-gb-yterr');
+        if (ye && ye !== lastErr) { lastErr = ye; try { ipcRenderer.send('gb-yt-log', ye.slice(0, 600)); } catch {} }
         if (sent) return;
         const now = Date.now();
         if (location.href !== href) { href = location.href; t0 = now; last = -1; lastT = now; zeroT = 0; }

@@ -92,6 +92,12 @@ function init({ store, crashLog, fromWebContents, gpuMode, isYouTube, host }) {
     } catch (e) { crashLog('media-guard', e); }
   });
 
+  // a YouTube saját lejátszási hibái (helyben újratöltjük őket) – csak naplózás, indításonként max 40
+  let ytLogs = 0;
+  ipcMain.on('gb-yt-log', (ev, s) => {
+    try { if (ytLogs++ < 40 && typeof s === 'string') crashLog('yt-error', s.slice(0, 600)); } catch {}
+  });
+
   // a GPU folyamat többszöri összeomlása szintén fekete videót / üres lapokat okoz
   app.on('child-process-gone', (_, d) => {
     if (d.type !== 'GPU' || d.reason === 'clean-exit' || d.reason === 'killed') return;
