@@ -267,12 +267,17 @@ for (const [id, kind] of [['#ytBtn', 'ytdl'], ['#shield', 'shield'], ['#dlBtn', 
 gb.on('popup-closed', ({ kind }) => { if (openKind === kind) setTimeout(() => { openKind = null; }, 150); if (kind === 'suggest') { sugg.items = []; sugg.sel = -1; } });
 
 /* ---------- könyvjelzősáv ---------- */
-let bookmarks = [];
+let bookmarks = [], bmKey = null;
 function renderBookmarks() {
   const bar = $('#bookmarks');
   // a más böngészőből átvett, nem a könyvjelzősávon lévő könyvjelzők csak a Könyvjelzők oldalon látszanak
   const onBar = bookmarks.filter(b => b.bar !== false).slice(0, 80);
   bar.classList.toggle('hidden', !settings.bookmarksBar || !onBar.length);
+  // csak ha tényleg változott (korábban minden beállítás-változásnál – pl. a téma csúszkájának húzásakor
+  // is – újraépült a sáv, és mind a 80 ikont újra lekérte)
+  const key = JSON.stringify(onBar.map(b => [b.url, b.title]));
+  if (key === bmKey) return;
+  bmKey = key;
   bar.innerHTML = '';
   for (const b of onBar) {
     const a = document.createElement('button'); a.className = 'bm'; a.title = `${b.title}\n${b.url}`;
@@ -325,7 +330,11 @@ gb.on('tab', t => {
   if (t.id === S.active) renderToolbar();
 });
 gb.on('focus-address', () => { addr.focus(); addr.select(); });
-gb.on('settings', s => { settings = s; document.body.classList.toggle('no-fx', !s.effects); renderBookmarks(); renderExt(); });
+gb.on('settings', s => {
+  const pinsChanged = JSON.stringify(s.extPinned) !== JSON.stringify(settings.extPinned);
+  settings = s; document.body.classList.toggle('no-fx', !s.effects); renderBookmarks();
+  if (pinsChanged) renderExt(); // a téma húzása közben ne számoljuk újra a bővítmény-gombokat
+});
 gb.on('bookmarks', b => { bookmarks = b; renderBookmarks(); });
 gb.on('downloads', d => {
   const btn = $('#dlBtn');

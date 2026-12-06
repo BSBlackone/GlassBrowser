@@ -51,6 +51,11 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
 body.no-fx .aurora .blob { animation: none; }
 body.no-fx #particles { display: none; }
+/* Takarékos mód (alapból ez van): a végtelenített díszítő animációk is állnak. Korábban a beállítások
+   oldal MINDEN kártyáján forgó fénykeret (conic-gradient + maszk), a kiemelt gombokon és a GlassBrowser
+   feliraton mozgó színátmenet futott – ezek képkockánként újrarajzoltak, amíg az oldal nyitva volt. */
+body.no-fx .card::before, body.no-fx .btn.primary, body.no-fx .grad-text, body.no-fx .logo-wave,
+body.no-fx .server-pill i, body.no-fx .live-badge i, body.no-fx .vb-peer .dot, body.no-fx .ub-icon svg { animation: none; }
 
 /* ---------- üveg ---------- */
 .glass {

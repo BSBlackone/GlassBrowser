@@ -129,22 +129,31 @@ if (/(^|\.)youtube\.com$/.test(location.hostname) && window.top === window) {
   function place() {
     if (!document.body) return;
     const ex = document.getElementById('gbx-dl');
-    if (!isVideo()) { if (ex) ex.remove(); closeMenu(); return; }
+    if (!isVideo()) { if (ex) ex.remove(); closeMenu(); unwatch(); return; }
     style();
     // a videó alatti gombsor (Tetszik / Megosztás …) – több változat, mert a YouTube gyakran átrendezi
     const bar = document.querySelector('ytd-watch-metadata #top-level-buttons-computed') || document.querySelector('ytd-watch-metadata #actions-inner #menu') || document.querySelector('#actions #top-level-buttons-computed');
     if (bar && location.pathname === '/watch') {
+      unwatch(); // a helyén van: nem kell tovább figyelni az egész oldalt
       if (ex && ex.parentElement === bar) return;
       if (ex) ex.remove();
       bar.appendChild(makeBtn());
       return;
     }
     if (!ex) document.body.appendChild(makeBtn('gbx-float'));
+    if (location.pathname !== '/watch') unwatch(); // shorts: a lebegő gomb a végleges hely
   }
-  let t = null;
+  // A YouTube folyamatosan módosítja a DOM-ot (lejátszás, chat, kommentek). Korábban egy, az egész
+  // oldalt figyelő MutationObserver ~400 ms-onként újra lefuttatta a place()-t a teljes lejátszás alatt.
+  // Most csak addig figyelünk, amíg a gomb a helyére nem kerül; utána 2 mp-enként egy olcsó
+  // ellenőrzés nézi, hogy a YouTube nem dobta-e ki (pl. újrarajzolt gombsor).
+  let t = null, mo = null;
   const sched = () => { if (!t) t = setTimeout(() => { t = null; place(); }, 400); };
-  addEventListener('yt-navigate-finish', sched);
-  addEventListener('DOMContentLoaded', () => { sched(); new MutationObserver(sched).observe(document.body, { childList: true, subtree: true }); });
+  const watch = () => { if (!mo && document.body) { mo = new MutationObserver(sched); mo.observe(document.body, { childList: true, subtree: true }); } };
+  function unwatch() { if (mo) { mo.disconnect(); mo = null; } }
+  addEventListener('yt-navigate-finish', () => { watch(); sched(); });
+  addEventListener('DOMContentLoaded', () => { watch(); sched(); });
+  setInterval(() => { if (!document.hidden && isVideo() && !mo && !document.getElementById('gbx-dl')) { watch(); sched(); } }, 2000);
   addEventListener('blur', closeMenu);
   ipcRenderer.on('yt:menu', () => { place(); openMenu(document.getElementById('gbx-dl')); });
 }
@@ -198,18 +207,23 @@ if (TOP && /^https?:$/.test(location.protocol)) (() => {
     menu.shadowRoot.querySelectorAll('button').forEach(b => b.addEventListener('mousedown', e => { e.preventDefault(); fill(creds[+b.dataset.k]); closeMenu(); }));
     document.documentElement.appendChild(menu);
   }
+  let mo = null;
   async function scan() {
+    if (asked) return;
     const pws = pwFields(); if (!pws.length) return;
     if (!asked) {
       asked = true;
+      if (mo) { mo.disconnect(); mo = null; } // a mentett fiókok már megvannak: nem kell tovább figyelni az oldalt
       try { creds = await ipcRenderer.invoke('pw:get'); } catch { creds = []; }
-      // egyetlen találat: azonnal kitöltjük (ha a mezők még üresek)
-      if (creds.length === 1 && !pws[0].value) fill(creds[0]);
+      // egyetlen, PONTOSAN erre az oldalra mentett találat: azonnal kitöltjük (ha a mezők még üresek).
+      // Más aldomainre / http-s változatra mentett fiókot nem adunk oda kérés nélkül (biztonság) –
+      // azt a mezőre kattintva felugró listából lehet kiválasztani.
+      if (creds.length === 1 && creds[0].exact && !pws[0].value) fill(creds[0]);
     }
   }
   let t = null;
   const later = () => { if (!t) t = setTimeout(() => { t = null; scan(); }, 250); };
-  addEventListener('DOMContentLoaded', () => { scan(); new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true }); });
+  addEventListener('DOMContentLoaded', () => { scan(); if (!asked) { mo = new MutationObserver(later); mo.observe(document.documentElement, { childList: true, subtree: true }); } });
   addEventListener('load', later);
   // fókuszkor a mentett fiókok listája
   document.addEventListener('focusin', e => {

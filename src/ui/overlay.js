@@ -163,6 +163,20 @@ function renderPwSave(d) {
   place({ right: 14, y: 92 }, 340);
 }
 
+/* ---------- HTTP bejelentkezés (router, NAS …) ---------- */
+function renderAuth(d) {
+  pop.className = 'pop glass show';
+  pop.innerHTML = `<form class="perm auth" id="auForm"><p><b>Bejelentkezés szükséges</b><br><span class="pw-sub">${esc(d.proxy ? 'Proxy: ' : '')}${esc(d.host)}${d.realm ? ' · „' + esc(d.realm) + '”' : ''}</span></p>
+    ${d.secure ? '' : '<p class="pw-sub warn">A kapcsolat nem titkosított – a jelszó olvashatóan megy át a hálózaton.</p>'}
+    <input class="au-in" id="auUser" autocomplete="username" placeholder="Felhasználónév" spellcheck="false">
+    <input class="au-in" id="auPass" type="password" autocomplete="current-password" placeholder="Jelszó">
+    <div class="row"><button type="button" class="btn ghost" id="auNo">Mégse</button><button type="submit" class="btn primary">Bejelentkezés</button></div></form>`;
+  $('#auForm').onsubmit = e => { e.preventDefault(); gb.send('auth-answer', { user: $('#auUser').value, pass: $('#auPass').value }); };
+  $('#auNo').onclick = () => gb.send('auth-answer', null);
+  place({ x: 80, y: 92 }, 360);
+  setTimeout(() => $('#auUser') && $('#auUser').focus(), 30);
+}
+
 /* ---------- értesítés (pl. hiányzó GlassHub) ---------- */
 function renderNotice(d) {
   pop.className = 'pop glass show';
@@ -251,6 +265,7 @@ async function render(kind, data) {
   if (kind === 'downloads') return renderDownloads(data, await gb.invoke('downloads'));
   if (kind === 'perm') return renderPerm(data);
   if (kind === 'pwsave') return renderPwSave(data);
+  if (kind === 'auth') return renderAuth(data);
   if (kind === 'notice') return renderNotice(data);
   if (kind === 'ytdl') return renderYtdl(data);
   if (kind === 'ext') return renderExt(data);

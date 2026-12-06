@@ -13,15 +13,32 @@ class JsonStore {
     this.data = data && typeof data === 'object' ? (Array.isArray(defaults) ? data : Object.assign(structuredClone(defaults), data)) : structuredClone(defaults);
     this.timer = null;
   }
+  // Késleltetett mentés: a lemezre írás aszinkron (nem akasztja meg a felületet nagy fájloknál, pl.
+  // 15 000 elemes előzmények), a kilépéskori flush() pedig szinkron. A gen számláló gondoskodik róla,
+  // hogy egy lassú, korábbi aszinkron írás ne írhassa felül egy későbbi (újabb) mentés eredményét.
   save(delay = 600) {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.flush(), delay);
+    this.timer = setTimeout(() => this.flushAsync(), delay);
+  }
+  serialize() {
+    if (this.prepare) try { this.prepare(); } catch (e) { console.error('mentés előkészítése', this.file, e.message); }
+    return JSON.stringify(this.data);
+  }
+  flushAsync() {
+    clearTimeout(this.timer); this.timer = null;
+    let txt; try { txt = this.serialize(); } catch (e) { console.error('mentés', this.file, e.message); return; }
+    const gen = this.gen = (this.gen || 0) + 1;
+    const tmp = `${this.file}.${gen}.tmp`;
+    fs.promises.writeFile(tmp, txt)
+      .then(() => { if (gen === this.gen) return fs.promises.rename(tmp, this.file); return fs.promises.unlink(tmp); })
+      .catch(e => { fs.promises.unlink(tmp).catch(() => {}); console.error('mentés', this.file, e.message); });
   }
   flush() {
     clearTimeout(this.timer); this.timer = null;
+    this.gen = (this.gen || 0) + 1; // a még futó aszinkron írások már nem nevezhetik át a fájljukat
     try {
       const tmp = this.file + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(this.data));
+      fs.writeFileSync(tmp, this.serialize());
       fs.renameSync(tmp, this.file);
     } catch (e) { console.error('mentés', this.file, e.message); }
   }
@@ -80,6 +97,8 @@ function init() {
     session: new JsonStore('session', { windows: [] }),
     downloads: new JsonStore('downloads', []),
   };
+  // egy váratlan leállás után maradt félkész aszinkron mentések takarítása
+  try { const dir = app.getPath('userData'); for (const f of fs.readdirSync(dir)) if (/\.json\.\d+\.tmp$/.test(f)) fs.unlink(path.join(dir, f), () => {}); } catch {}
   // migráció: a korábbi, kézzel nem állított alvás-értékeket (régi 30, majd 8 perc) levisszük
   // a takarékosabb 5 percre, hogy a tétlen fülek hamarabb felszabadítsák a memóriát
   const sd = stores.settings.data;

@@ -66,11 +66,15 @@ function load(k) {
   }
   return null;
 }
+// ha a motor fájlja hiányzik / sérült, NEM próbáljuk újra minden egyes kérésnél (az több MB-os fájl
+// szinkron olvasása lett volna kérésenként) – csak a következő listafrissítés után
+let failedKind = null;
 function ensureEngine() {
   const k = useKind();
   if (engine && kind === k) return engine;
+  if (failedKind === k) return engine;
   const e = load(k);
-  if (e) { engine = e; kind = k; }
+  if (e) { engine = e; kind = k; failedKind = null; } else failedKind = k;
   return engine;
 }
 // 6 óránként frissítjük a listákat + scriptlet-könyvtárat + debounce szabályokat a háttérben
@@ -88,6 +92,7 @@ async function refresh(force) {
     // a frissített scriptlet-könyvtárat is elmentjük, hogy újraindítás után is meglegyen
     if (r.resources) { try { fs.writeFileSync(resCacheFile(), r.resources); resCache = JSON.parse(r.resources); } catch {} }
     if (useKind() === k) { engine = r.engine; kind = k; }
+    failedKind = null;
   } catch (err) { console.warn('szűrőlista frissítés:', err.message); }
   refreshing = false;
 }
@@ -152,7 +157,9 @@ function onBeforeRequest(d, cb) {
     if (/^(chrome-extension|devtools|glass):/.test(ref)) return cb({});
     top = /^https?:/.test(ref) ? ref : d.url;
   }
-  if (!top || allowed(host(top)) || isGoogleLogin(host(top)) || /^(glass|chrome-extension|devtools):/.test(top)) return cb({});
+  if (!top || /^(glass|chrome-extension|devtools):/.test(top)) return cb({});
+  const th = host(top);
+  if (allowed(th) || isGoogleLogin(th)) return cb({});
   let src = top;
   try { if (d.frame && d.frame.url && /^https?:/.test(d.frame.url)) src = d.frame.url; } catch {}
   const type = TYPES[d.resourceType] || 'other';
@@ -169,6 +176,7 @@ function onBeforeRequest(d, cb) {
 }
 
 let ipcReady = false;
+const lastSkip = new Map(); // YouTube „Reklám átugrása” kattintások ritkítása, fülenként
 function setupIpc() {
   if (ipcReady) return; ipcReady = true;
   // a keret első betöltésekor: elrejtő szabályok + scriptletek az adott oldalhoz (szinkron, hogy a scriptletek az oldal kódja előtt fussanak)
@@ -210,7 +218,6 @@ function setupIpc() {
   });
   // YouTube „Reklám átugrása": a YouTube a JS-ből szimulált (nem valódi) kattintást figyelmen kívül
   // hagyja (event.isTrusted), ezért a gombot a fő folyamatból, valódi egéreseménnyel nyomjuk meg
-  const lastSkip = new Map();
   ipcMain.on('gb-yt-skip', (ev, x, y) => {
     try {
       const wc = ev.sender;
@@ -246,7 +253,7 @@ function enable(ses) {
 module.exports = {
   enable, refresh, allowed, host,
   setOnCount(f) { onCount = f; },
-  resetCount(wcId) { counts.delete(wcId); },
+  resetCount(wcId) { counts.delete(wcId); lastSkip.delete(wcId); },
   count(wcId) { const c = counts.get(wcId); return c ? c.n : 0; },
   details(wcId) { const c = counts.get(wcId); return c ? [...c.hosts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12) : []; },
   toggleSite(h) {
