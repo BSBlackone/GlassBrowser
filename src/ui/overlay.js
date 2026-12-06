@@ -180,11 +180,12 @@ function renderAuth(d) {
 /* ---------- értesítés (pl. hiányzó GlassHub) ---------- */
 function renderNotice(d) {
   pop.className = 'pop glass show';
-  pop.innerHTML = `<div class="perm"><p>${esc(d.text)}</p><div class="row"><button class="btn ghost" id="nClose">Bezárás</button>${d.kind === 'nohub' ? '<button class="btn primary" id="nHub">GlassHub letöltése</button>' : ''}</div></div>`;
+  pop.innerHTML = `<div class="perm"><p>${esc(d.text)}</p><div class="row"><button class="btn ghost" id="nClose">Bezárás</button>${d.kind === 'nohub' ? '<button class="btn primary" id="nHub">GlassHub letöltése</button>' : ''}${d.kind === 'gpu' ? '<button class="btn primary" id="nRestart">Újraindítás most</button>' : ''}</div></div>`;
   $('#nClose').onclick = () => close();
   const h = $('#nHub'); if (h) h.onclick = () => { gb.send('hub-get'); close(); };
+  const rs = $('#nRestart'); if (rs) rs.onclick = () => { gb.send('relaunch'); close(); };
   place(d.rect || { right: 14, y: 84 }, 340);
-  clearTimeout(timer); timer = setTimeout(() => close('timeout'), 12000);
+  clearTimeout(timer); timer = setTimeout(() => close('timeout'), d.kind === 'gpu' ? 60000 : d.kind === 'info' ? 20000 : 12000);
 }
 
 /* ---------- YouTube letöltés (GlassDownload) menü ---------- */

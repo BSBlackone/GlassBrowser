@@ -192,8 +192,11 @@ function setupIpc() {
       const empty = () => ({ hide: [], script: '', exceptions: [], generichide: false, procedural: [] });
       if (e) {
         const r = e.urlCosmeticResources(url);
+        // YouTube kompatibilis mód: YouTube-on NEM futnak a uBO scriptletek (a lejátszó-válasz
+        // átírása egyes fiókoknál / YouTube-kísérleteknél fekete lejátszót okozhat)
+        const ytc = S().ytCompat && (isYouTube(host(url)) || isYouTube(host(top)));
         // a uBO scriptletek közös állapota (scriptletGlobals) – saját hatókörben, hogy a lap ne lássa
-        const inj = r.injected_script ? `(function(){const scriptletGlobals={};\n${r.injected_script}\n})();` : '';
+        const inj = r.injected_script && !ytc ? `(function(){const scriptletGlobals={};\n${r.injected_script}\n})();` : '';
         out = { hide: r.hide_selectors || [], script: inj, exceptions: r.exceptions || [], generichide: !!r.generichide, procedural: (r.procedural_actions || []).slice(0, 300) };
       }
       // célzott YouTube-hirdetésblokkoló (a motor ezt nem tudja, lásd yt-adblock.js) – csak a fő kereten
@@ -209,7 +212,7 @@ function setupIpc() {
         out.yt = true;
       }
       // fingerprinting elleni védelem (Brave farbling) – a pajzs kikapcsolásával együtt kikapcsol
-      if (S().fingerprint !== false && /^https?:/.test(url) && !shieldsOff) {
+      if (S().fingerprint !== false && /^https?:/.test(url) && !shieldsOff && !(S().ytCompat && (isYouTube(host(url)) || isYouTube(host(top))))) {
         const seed = privacy.fpSeed(/^https?:/.test(top) ? top : url);
         if (seed) { if (!out) out = empty(); out.script = farbleScript(seed) + '\n' + (out.script || ''); }
       }

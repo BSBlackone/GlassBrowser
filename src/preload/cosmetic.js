@@ -22,7 +22,7 @@ const { ipcRenderer, webFrame } = require('electron');
     }
   };
   css(r.hide);
-  if (r.yt && isMain) ytGuard();
+  if (r.yt && isMain) { ytGuard(); ytWatch(); }
   const onReady = fn => { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn, { once: true }); else fn(); };
 
   /* ---------- YouTube reklám: némítás + valódi kattintás a „Reklám átugrása” gombra ----------
@@ -50,6 +50,47 @@ const { ipcRenderer, webFrame } = require('electron');
       } catch {}
     };
     setInterval(tick, 250);
+  }
+
+  /* ---------- YouTube lejátszó-őr (1.1.39) ----------
+     Ha a lejátszó el akar indulni, de nem jön kép (fekete lejátszó, hang nélkül), szól a fő
+     folyamatnak (media-guard.js), ami biztonságosabb módra vált. Két eset:
+      - 'start': a YouTube játszani akar (playing/buffering mód), de 20 mp után sincs egy képkocka sem
+        (readyState 0) → a lejátszó-válasz romlott el (tipikusan reklámszűrő scriptlet);
+      - 'decode': van letöltött adat (puffer előre), mégsem halad a videó 10 mp-ig, vagy a videóelem
+        dekódolási hibát jelez → videókártya / meghajtó gond.
+     Csak látható lapon számol (a háttérben a Chromium szándékosan nem dekódol), lassú hálózatot
+     nem tekint hibának (ahhoz kell a puffer), és oldalanként legfeljebb egyszer jelez. */
+  function ytWatch() {
+    let href = '', t0 = 0, last = -1, lastT = 0, zeroT = 0, sent = false;
+    setInterval(() => {
+      try {
+        if (sent) return;
+        const now = Date.now();
+        if (location.href !== href) { href = location.href; t0 = now; last = -1; lastT = now; zeroT = 0; }
+        if (document.hidden || !/^\/(watch|shorts\/|embed\/|live\/)/.test(location.pathname)) { lastT = now; zeroT = 0; return; }
+        const p = document.querySelector('#movie_player, .html5-video-player');
+        const v = p && (p.querySelector('video.html5-main-video') || p.querySelector('video'));
+        if (!v) return;
+        const cl = p.classList;
+        const info = () => {
+          let ahead = 0; try { for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + .1 && v.buffered.end(i) > v.currentTime) ahead = v.buffered.end(i) - v.currentTime; } catch {}
+          const e = p.querySelector('.ytp-error');
+          return { rs: v.readyState, ns: v.networkState, ct: +v.currentTime.toFixed(2), ahead: +ahead.toFixed(1), paused: v.paused, err: v.error ? v.error.code + ' ' + (v.error.message || '') : 0, w: v.videoWidth, h: v.videoHeight, src: v.src ? v.src.slice(0, 5) : '', cls: [...cl].filter(c => /mode|ad-|error/.test(c)).join(' '), yterr: e && e.offsetParent ? (e.textContent || '').trim().slice(0, 120) : '' };
+        };
+        const report = kind => { sent = true; try { ipcRenderer.send('gb-yt-stall', kind, info()); } catch {} };
+        if (v.error && (v.error.code === 3 || v.error.code === 4) && !cl.contains('ad-showing')) return report('decode');
+        const intent = cl.contains('playing-mode') || cl.contains('buffering-mode');
+        // 'start': játszani akar, de semmi adat
+        if (intent && v.readyState === 0) { if (!zeroT) zeroT = now; if (now - zeroT > 20000 && now - t0 > 20000 && navigator.onLine) return report('start'); }
+        else zeroT = 0;
+        // 'decode': halad-e a videó, ha van előre puffer
+        if (v.paused || v.ended || v.seeking || v.playbackRate === 0) { last = v.currentTime; lastT = now; return; }
+        if (v.currentTime !== last) { last = v.currentTime; lastT = now; return; }
+        let ahead = 0; try { for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + .1 && v.buffered.end(i) > v.currentTime) ahead = v.buffered.end(i) - v.currentTime; } catch {}
+        if (now - lastT > 10000 && ahead > 4) report('decode');
+      } catch {}
+    }, 1000);
   }
 
   /* ---------- procedurális szabályok (uBO/Brave szintaxis, az adblock-rust JSON formájában) ---------- */

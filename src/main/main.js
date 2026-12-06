@@ -10,9 +10,19 @@ const PART = 'persist:glass';
 
 /* ---------- gyorsítás: Chromium kapcsolók (indulás előtt) ---------- */
 const sw = (k, v) => app.commandLine.appendSwitch(k, v);
-sw('enable-gpu-rasterization');
-sw('enable-zero-copy');
-sw('ignore-gpu-blocklist');
+// Grafikus gyorsítás mód (Beállítások → Teljesítmény), indítás ELŐTT kell tudni, ezért közvetlenül
+// a settings.json-ból olvassuk: 'auto' (alap) | 'safe' (hardveres videódekódolás nélkül) | 'off'.
+// JAVÍTÁS (1.1.39): korábban mindig kényszerítettük a GPU-t (ignore-gpu-blocklist, zero-copy,
+// gpu-rasterization). A Chromium tiltólistája épp a hibás videókártya-meghajtókat védi: ezeken a
+// kényszerítés miatt a YouTube lejátszó fekete maradt, hang nélkül (a dekóder nem adott képet, így a
+// lejátszás el sem indult). Most a Chromium dönt (a jó gépeken ugyanúgy GPU-val megy), és ha a
+// lejátszó mégis elakad, a böngésző magától biztonságos módra vált (lásd media-guard.js).
+const GPU_MODE = (() => {
+  try { const g = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')).gpu; if (g === 'safe' || g === 'off') return g; } catch {}
+  return 'auto';
+})();
+if (GPU_MODE === 'off') app.disableHardwareAcceleration();
+else if (GPU_MODE === 'safe') { sw('disable-accelerated-video-decode'); sw('disable-gpu-rasterization'); sw('disable-zero-copy'); }
 sw('enable-quic');
 sw('enable-smooth-scrolling');
 // PrefetchUseContentRefactor:start_spare_renderer/false – JAVÍTÁS (1.1.35): ha egy oldal előtölt
@@ -65,6 +75,7 @@ const theme = require('../ui/theme');
 const { BrowserWin, windows, fromWebContents, fromBrowserWindow, NEWTAB } = W;
 
 const S = () => store.get().settings.data;
+require('./media-guard').init({ store, crashLog, fromWebContents, gpuMode: GPU_MODE, isYouTube: require('./yt-adblock').isYouTube, host: adblock.host });
 let extensions = null;
 let quitting = false;
 
@@ -634,6 +645,7 @@ function cmd(bw, name, a) {
     case 'download': return dlAction(a.id, a.act);
     case 'update-install': return updater.install();
     case 'update-check': return updater.check(true);
+    case 'relaunch': app.relaunch(); app.quit(); return;
     case 'hub-get': return shell.openExternal('https://github.com/BSBlackone/GlassHub/releases/latest');
     case 'hub-open': if (hub.hubInstalled()) shell.openExternal('glasshub://open'); else bw.openPopup('notice', { kind: 'nohub', text: 'A GlassHub nincs telepítve ezen a gépen.' }); return;
     case 'yt-menu': if (wc) wc.send('yt:menu', {}); return;
@@ -663,7 +675,7 @@ function tabMenu(bw, id) {
 
 function publicSettings() {
   const s = S();
-  return { ...s, engines: Object.fromEntries(Object.entries(store.SEARCH).map(([k, v]) => [k, v.name])), version: app.getVersion() };
+  return { ...s, gpuActive: GPU_MODE, engines: Object.fromEntries(Object.entries(store.SEARCH).map(([k, v]) => [k, v.name])), version: app.getVersion() };
 }
 
 /* ---------- javaslatok a címsorhoz ---------- */
@@ -719,6 +731,7 @@ const pageApi = {
   },
   newtab: () => ({ offerImport: offerImport(), top: history.top(8), shortcuts: S().shortcuts, hidden: S().hiddenTop || [], blocked: S().blockedTotal, engine: (store.SEARCH[S().search] || store.SEARCH.google).name, effects: S().effects, theme: S().theme }),
   search: (q) => searchUrl(q),
+  relaunch: () => { app.relaunch(); app.quit(); },
   history: (o) => history.list(o),
   historyRemove: (urls) => history.remove(urls),
   historyClear: (ms) => history.clear(ms),

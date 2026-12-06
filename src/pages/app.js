@@ -26,11 +26,14 @@ const initial = (location.hash.slice(1) || location.host || 'settings').replace(
 async function set(patch) { S = await G('setSettings', patch); }
 function bindSettings() {
   $('#search').innerHTML = Object.entries(S.engines).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
-  for (const id of ['search', 'startup', 'sleepMinutes', 'ytQuality']) { const el = $('#' + id); el.value = String(S[id]); el.onchange = () => set({ [id]: id === 'sleepMinutes' ? +el.value : el.value }); }
+  for (const id of ['search', 'startup', 'sleepMinutes', 'ytQuality', 'gpu']) { const el = $('#' + id); el.value = String(S[id]); el.onchange = () => { set({ [id]: id === 'sleepMinutes' ? +el.value : el.value }); if (id === 'gpu') gpuRow(); }; }
+  gpuRow();
   $$('[data-k]').forEach(el => { el.checked = !!S[el.dataset.k]; el.onchange = () => { set({ [el.dataset.k]: el.checked }); document.body.classList.toggle('no-fx', el.dataset.k === 'effects' ? !el.checked : !S.effects); }; });
   $('#dlDir').textContent = S.downloadDir || 'Alapértelmezett Letöltések mappa';
   document.body.classList.toggle('no-fx', !S.effects);
 }
+function gpuRow() { $('#gpuRestartRow').classList.toggle('hidden', $('#gpu').value === S.gpuActive); }
+$('#gpuRestart').onclick = () => G('relaunch');
 $('#pickDir').onclick = async () => { const d = await G('pickDir'); if (d) { await set({ downloadDir: d }); $('#dlDir').textContent = d; } };
 $('#setDefault').onclick = async () => { await G('setDefault'); setTimeout(defState, 1500); };
 async function defState() { $('#defState').textContent = (await G('isDefault')) ? 'A GlassBrowser az alapértelmezett böngésző ✓' : 'Jelenleg nem a GlassBrowser az alapértelmezett'; }

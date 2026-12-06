@@ -72,6 +72,8 @@ function init() {
       preconnect: true,
       smoothScroll: true,
       ytQuality: '1080',
+      ytCompat: false, // YouTube kompatibilis mód: YouTube-on nincsenek uBO scriptletek / fingerprint-zaj (a lejátszó-őr kapcsolja be, ha a lejátszó nem indul)
+      gpu: 'auto', // grafikus gyorsítás: auto | safe (hardveres videódekódolás nélkül) | off – újraindításkor él
       downloadDir: '',
       askDownload: false,
       theme: { preset: 'glass' }, // saját téma: kiemelő színek, háttér, üveg (lásd ui/theme.js)
