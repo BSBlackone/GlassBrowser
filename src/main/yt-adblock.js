@@ -95,6 +95,38 @@ const YT_SCRIPT = `(function(){
   } catch(e){}
   } // STRIP vége
 
+  // 1d) videó közbeni reklámszünet (1.1.43): amikor a lejátszó egy reklám helyéhez ér, lekéri a
+  //     /youtubei/v1/player/ad_break végpontot. Ezt a hálózati szűrő (EasyList) blokkolja → a kérés
+  //     hibával zárul → a lejátszó „Hiba történt” üzenettel leáll, mindig ugyanott. Itt a kérést
+  //     még a hálózat előtt megválaszoljuk egy üres (reklám nélküli) válasszal: a lejátszó azt hiszi,
+  //     nincs reklám, és megy tovább.
+  function isAdBreak(u){ return typeof u === 'string' && u.indexOf('/youtubei/v1/player/ad_break') >= 0; }
+  var EMPTY_AB = '{"responseContext":{}}';
+  try {
+    var of2 = window.fetch;
+    if (of2) window.fetch = function(input, init){
+      var u = (typeof input === 'string') ? input : (input && input.url) || '';
+      if (isAdBreak(u)) return Promise.resolve(new Response(EMPTY_AB, { status: 200, headers: { 'content-type': 'application/json; charset=UTF-8' } }));
+      return of2.apply(this, arguments);
+    };
+  } catch(e){}
+  try {
+    var XP2 = XMLHttpRequest.prototype, xOpen = XP2.open, xSend = XP2.send;
+    XP2.open = function(method, url){ try { this.__gbAB = isAdBreak(String(url)); } catch(e){} return xOpen.apply(this, arguments); };
+    XP2.send = function(){
+      if (!this.__gbAB) return xSend.apply(this, arguments);
+      var x = this;
+      setTimeout(function(){
+        try {
+          var def = function(k, v){ Object.defineProperty(x, k, { configurable: true, get: function(){ return v; } }); };
+          def('readyState', 4); def('status', 200); def('statusText', 'OK'); def('responseText', EMPTY_AB);
+          def('response', x.responseType === 'json' ? JSON.parse(EMPTY_AB) : EMPTY_AB); def('responseURL', '');
+          x.dispatchEvent(new Event('readystatechange')); x.dispatchEvent(new ProgressEvent('load')); x.dispatchEvent(new ProgressEvent('loadend'));
+        } catch(e){}
+      }, 0);
+    };
+  } catch(e){}
+
   // 2) a mégis elinduló hirdetések kezelése – KIZÁRÓLAG a YouTube saját „Reklám átugrása"
   //    gombjának megnyomásával. SOHA nem állítjuk a videó idejét/sebességét, mert az – ha a
   //    lejátszó állapotát tévesen reklámnak nézzük – a normál videót a végére ugratja (fekete
@@ -133,7 +165,8 @@ const YT_SCRIPT = `(function(){
 
   function act(){ skipAd(); hookPlayer(); antiDetect(); hideToast(); recover(); }
 
-  // 6) „Hiba történt. Frissíts, vagy próbáld újra később.” videó KÖZBEN (1.1.42): a YouTube néha
+  // 6) „Hiba történt. Frissíts, vagy próbáld újra később.” videó KÖZBEN (1.1.42), illetve a
+  //    fekete, el nem induló lejátszó (1.1.43): a YouTube néha
   //    (főleg videó közbeni reklámszünetnél) hibára fut. Ilyenkor a lejátszó saját API-jával
   //    helyben újratöltjük a videót onnan, ahol tartott – mintha a felhasználó frissítene és
   //    visszatekerne. Videónként legfeljebb 3-szor, hogy ne legyen végtelen kör.
@@ -142,20 +175,41 @@ const YT_SCRIPT = `(function(){
     try {
       var p = document.getElementById('movie_player');
       if (!p || typeof p.getVideoData !== 'function') return;
-      var vd = p.getVideoData() || {}, id = vd.video_id || '';
+      // hibánál a lejátszó elfelejtheti a videó azonosítóját → a címből / az utolsó ismertből
+      var vd = {}; try { vd = p.getVideoData() || {}; } catch(e){}
+      var id = vd.video_id || '';
+      if (!id) { try { id = new URLSearchParams(location.search).get('v') || ''; } catch(e){} if (!id) { var seg = location.pathname.split('/'); if (/^(shorts|live|embed)$/.test(seg[1] || '')) id = seg[2] || ''; } if (!id) id = rec.id || ''; }
       if (!id) return;
-      if (id !== rec.id) { rec = { id: id, t: 0, n: 0, at: 0 }; }
+      var now = Date.now();
+      if (id !== rec.id) { rec = { id: id, t: 0, n: 0, at: 0, since: now, stuck: 0 }; p.classList.remove('gb-show-err'); }
       var err = p.querySelector('.ytp-error');
       var shown = err && err.offsetParent;
+      var v = p.querySelector('video.html5-main-video') || p.querySelector('video');
+      var ad = p.classList.contains('ad-showing');
       if (!shown) {
-        // a legutóbbi valódi (nem reklám) lejátszási pozíció
-        if (!p.classList.contains('ad-showing') && typeof p.getCurrentTime === 'function') { var ct = p.getCurrentTime(); if (ct > 1) rec.t = ct; }
-        return;
+        // a legutóbbi valódi (nem reklám) lejátszási pozíció – közvetlenül a videóelemből (pontos)
+        if (!ad && v && v.currentTime > 1 && !v.seeking) { rec.t = v.currentTime; if (rec.n && Date.now() - rec.at > 60000) rec.n = 0; }
+        // „fekete lejátszó”: a lejátszás el van indítva (nem szünetel), de 7 mp alatt sem jött egy
+        // képkocka sem (readyState 0, nincs forrás) → ugyanúgy helyben újratöltjük. A letiltott
+        // automatikus lejátszásnál a videó szünetel (paused), ezt nem tekintjük elakadásnak.
+        if (v && !ad && !document.hidden && !v.paused && v.readyState === 0 && v.currentTime === 0) { if (!rec.stuck) rec.stuck = now; }
+        else rec.stuck = 0;
+        if (!(rec.stuck && now - rec.stuck > 7000)) return;
       }
-      var now = Date.now();
+      if (shown) {
+        // valódi, végleges hiba (pl. nem elérhető / korhatáros / bejelentkezés kell): ezt megmutatjuk
+        var ps = null; try { ps = p.getPlayerResponse && (p.getPlayerResponse() || {}).playabilityStatus; } catch(e){}
+        var real = ps && ps.status && ps.status !== 'OK';
+        // naplózás (a preload elküldi a hibanaplo.txt-be): miért dobta a YouTube
+        if (now - (rec.logAt || 0) > 5000) {
+          rec.logAt = now;
+          try { document.documentElement.setAttribute('data-gb-yterr', JSON.stringify({ id: id, t: Math.round(rec.t), n: rec.n, ps: ps ? { status: ps.status, reason: ps.reason, errorCode: ps.errorCode } : null, cls: String(p.className).split(' ').filter(function(c){ return /mode|ad-/.test(c); }).join(' '), msg: (err.textContent || '').trim().slice(0, 80), at: now })); } catch(e){}
+        }
+        if (real || rec.n >= 3) { p.classList.add('gb-show-err'); return; }
+      }
       if (rec.n >= 3 || now - rec.at < 8000) return;
-      rec.n++; rec.at = now;
-      var start = Math.max(0, Math.floor(rec.t) - 1);
+      rec.n++; rec.at = now; rec.stuck = 0;
+      var start = Math.max(0, rec.t - 0.5);
       if (typeof p.loadVideoById === 'function') p.loadVideoById({ videoId: id, startSeconds: start });
     } catch(e){}
   }
@@ -207,9 +261,13 @@ const YT_SCRIPT = `(function(){
   // elrejtő CSS a hirdetés-overlayekre + ha mégis elindulna egy videóreklám, a lejátszó képét
   //    azonnal elfeketítjük (amíg a skipAd átugorja), hogy a reklám egy pillanatra se látszódjon
   try {
-    var css = '.ytp-ad-overlay-container,.ytp-ad-overlay-slot,.ytp-ad-progress-list,#masthead-ad,ytd-promoted-sparkles-web-renderer,ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-banner-promo-renderer,ytd-statement-banner-renderer,ytd-display-ad-renderer,.ytd-companion-slot-renderer{display:none!important}';
-    var s = document.createElement('style'); s.textContent = css;
-    (document.head || document.documentElement).appendChild(s);
+    var css = '.ytp-ad-overlay-container,.ytp-ad-overlay-slot,.ytp-ad-progress-list,#masthead-ad,ytd-promoted-sparkles-web-renderer,ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-banner-promo-renderer,ytd-statement-banner-renderer,ytd-display-ad-renderer,.ytd-companion-slot-renderer{display:none!important}' +
+      // az átmeneti „Hiba történt” üzenet nem látszik, amíg helyben újratöltünk (lásd recover)
+      '.html5-video-player:not(.gb-show-err) .ytp-error{visibility:hidden!important}';
+    // a script nagyon korán fut: lehet, hogy még nincs <html> elem → később tesszük be
+    var addCss = function(){ try { if (document.getElementById('gb-yt-css')) return true; var root = document.head || document.documentElement; if (!root) return false; var s = document.createElement('style'); s.id = 'gb-yt-css'; s.textContent = css; root.appendChild(s); return true; } catch(e){ return false; } };
+    if (!addCss()) document.addEventListener('readystatechange', addCss);
+    document.addEventListener('DOMContentLoaded', addCss);
   } catch(e){}
 })();`;
 
