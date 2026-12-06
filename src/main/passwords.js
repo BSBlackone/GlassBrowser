@@ -46,7 +46,9 @@ function match(url) {
   const h = site(o);
   const exact = list.filter(l => l.origin === o);
   const same = list.filter(l => l.origin !== o && (site(l.origin) === h || h.endsWith('.' + site(l.origin)) || site(l.origin).endsWith('.' + h)));
-  return [...exact, ...same].map(l => ({ id: l.id, user: l.user, pass: l.pass, origin: l.origin }));
+  // exact: pontosan ez az origin (séma + gazdagép + port) – csak ilyet töltünk ki magától, kérdés nélkül;
+  // a webhely más aldomainjére / http változatára mentett fiókot csak a felhasználó választhatja ki
+  return [...exact, ...same].map(l => ({ id: l.id, user: l.user, pass: l.pass, origin: l.origin, exact: l.origin === o }));
 }
 function add({ origin, user, pass, signon }, merge = true) {
   load();

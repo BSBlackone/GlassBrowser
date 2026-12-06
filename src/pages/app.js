@@ -153,8 +153,10 @@ $('#bList').addEventListener('click', async e => {
     const b = BM.find(x => x.id === ed.dataset.ed); const row = ed.closest('.hi');
     const inp = document.createElement('input'); inp.className = 'sbox'; inp.value = b.title;
     row.querySelector('a').replaceWith(inp); inp.focus(); inp.select();
-    const done = async () => { b.title = inp.value.trim() || b.url; BM = await G('setBookmarks', BM); renderBookmarks(); };
-    inp.onkeydown = ev => { if (ev.key === 'Enter') done(); if (ev.key === 'Escape') renderBookmarks(); };
+    // Esc: elvetés (korábban a blur miatt Esc-re is mentett), Enter/blur: mentés – csak egyszer
+    let fin = false;
+    const done = async () => { if (fin) return; fin = true; b.title = inp.value.trim() || b.url; BM = await G('setBookmarks', BM); renderBookmarks(); };
+    inp.onkeydown = ev => { if (ev.key === 'Enter') done(); if (ev.key === 'Escape') { fin = true; renderBookmarks(); } };
     inp.onblur = done;
   }
 });
@@ -316,17 +318,17 @@ async function startCookieCdp() {
   const id = $('#iBrowser').value, name = BRN(id);
   const run = ++cookieRun;
   const box = $('#iCookie'); box.classList.remove('hidden');
-  box.innerHTML = `<h3>Bejelentkezesek athozasa &ndash; ${esc(name)}</h3>
-    <p class="note">A GlassBrowser a(z) ${esc(name)} sajat, biztonsagos feluleten olvassa ki a bejelentkezeseidet &ndash; a bongeszo maga fejti vissza oket, semmihez nem nyulunk erovel. A legbiztosabb, ha a(z) ${esc(name)} be van zarva (a tálcan is). Ez par masodperc, de akar fel perc is lehet.</p>
-    <div class="row"><div><small id="iCookState"><span class="spin"></span> Inditas...</small></div><button class="btn ghost sm" id="iCookCancel">Megse</button></div>`;
+  box.innerHTML = `<h3>Bejelentkezések áthozása &ndash; ${esc(name)}</h3>
+    <p class="note">A GlassBrowser a(z) ${esc(name)} saját, biztonságos felületén olvassa ki a bejelentkezéseidet &ndash; a böngésző maga fejti vissza őket, semmihez nem nyúlunk erővel. A legbiztosabb, ha a(z) ${esc(name)} be van zárva (a tálcán is). Ez pár másodperc, de akár fél perc is lehet.</p>
+    <div class="row"><div><small id="iCookState"><span class="spin"></span> Indítás…</small></div><button class="btn ghost sm" id="iCookCancel">Mégse</button></div>`;
   $('#iCookCancel').onclick = () => { cookieRun++; box.classList.add('hidden'); };
   box.scrollIntoView({ behavior: 'smooth', block: 'center' });
   let r;
   try { r = await G('importCookiesCdp', { browser: id, profile: $('#iProfile').value }); }
   catch (e) { r = { ok: false, error: String(e && e.message || e) }; }
-  if (run !== cookieRun) return; // kozben bezarta / ujrainditotta
+  if (run !== cookieRun) return; // közben bezárta / újraindította
   const st = $('#iCookState');
-  if (st && !r.ok) st.innerHTML = `<span class="bad">Nem sikerult: ${esc(r.error)}</span><br><span class="note">Tipp: zard be teljesen a(z) ${esc(name)} bongeszot (a tálca ertesitesi teruleten is), majd nyomd meg ujra. Ha igy sem megy, az erintett oldalakon lepj be egyszer kezzel &ndash; a jelszot a GlassBrowser kitolti.</span>`;
+  if (st && !r.ok) st.innerHTML = `<span class="bad">Nem sikerült: ${esc(r.error)}</span><br><span class="note">Tipp: zárd be teljesen a(z) ${esc(name)} böngészőt (a tálca értesítési területén is), majd nyomd meg újra. Ha így sem megy, az érintett oldalakon lépj be egyszer kézzel &ndash; a jelszót a GlassBrowser kitölti.</span>`;
 }
 glass.on('cookie-cdp', m => {
   const st = $('#iCookState'); if (!st) return;
@@ -334,18 +336,18 @@ glass.on('cookie-cdp', m => {
   else if (m.state === 'done') {
     const n = m.count || 0, found = m.found || 0, raw = m.raw || 0, failed = m.failed || 0, db = m.db || 0;
     if (n > 0) {
-      st.innerHTML = `<b>${n.toLocaleString('hu-HU')} bejelentkezes athozva &#10003;</b> &ndash; az erintett oldalakon mar be vagy jelentkezve.` + (found > n ? ` <span class="note">(${found.toLocaleString('hu-HU')} kiolvasva, ${failed} nem volt beallithato)</span>` : '');
-      $$('#iRes [data-a=cookiecdp]').forEach(b => { const sp = b.previousElementSibling; if (sp) sp.textContent = 'athozva'; b.style.display = 'none'; });
+      st.innerHTML = `<b>${n.toLocaleString('hu-HU')} bejelentkezés áthozva &#10003;</b> &ndash; az érintett oldalakon már be vagy jelentkezve.` + (found > n ? ` <span class="note">(${found.toLocaleString('hu-HU')} kiolvasva, ${failed} nem volt beállítható)</span>` : '');
+      $$('#iRes [data-a=cookiecdp]').forEach(b => { const sp = b.previousElementSibling; if (sp) sp.textContent = 'áthozva'; b.style.display = 'none'; });
     } else {
-      // 0 beallitva – diagnosztika, hogy lassuk, hol akadt el
+      // 0 beállítva – diagnosztika, hogy lássuk, hol akadt el
       let tip;
-      if (db === 0) tip = 'Nem talaltam suti-adatbazist ennel a profilnal. Lehet, hogy masik Brave-profilt hasznalsz &ndash; valaszd ki a helyes profilt fent, vagy a Brave-ben nezd meg a brave://version oldalon a „Profile Path"-ot.';
-      else if (raw === 0) tip = 'A suti-adatbazis megvan, de a bongeszo 0 sutit adott vissza. Gyozodj meg rola, hogy a forrasbongeszo (pl. Brave) TELJESEN be van zarva &ndash; a tálca ertesitesi teruleten, a kis ▲ nyilnal is &ndash;, majd probald ujra.';
-      else tip = `A bongeszo ${raw} sutit adott, de egyik sem volt beallithato (${failed} hiba). Ezt tovabb vizsgalom.`;
-      st.innerHTML = `<span class="bad">0 bejelentkezes athozva</span><br><span class="note">Diagnosztika &ndash; lemez: ${db.toLocaleString('hu-HU')} bajt, kiolvasva: ${raw.toLocaleString('hu-HU')}, beallitva: ${n}, hibas: ${failed}. ${tip}</span>`;
+      if (db === 0) tip = 'Nem találtam süti-adatbázist ennél a profilnál. Lehet, hogy másik profilt használsz &ndash; válaszd ki a helyes profilt fent, vagy a böngészőben nézd meg a brave://version (chrome://version) oldalon a „Profile Path"-ot.';
+      else if (raw === 0) tip = 'A süti-adatbázis megvan, de a böngésző 0 sütit adott vissza. Győződj meg róla, hogy a forrásböngésző (pl. Brave) TELJESEN be van zárva &ndash; a tálca értesítési területén, a kis ▲ nyílnál is &ndash;, majd próbáld újra.';
+      else tip = `A böngésző ${raw} sütit adott, de egyik sem volt beállítható (${failed} hiba).`;
+      st.innerHTML = `<span class="bad">0 bejelentkezés áthozva</span><br><span class="note">Diagnosztika &ndash; lemez: ${db.toLocaleString('hu-HU')} bájt, kiolvasva: ${raw.toLocaleString('hu-HU')}, beállítva: ${n}, hibás: ${failed}. ${tip}</span>`;
     }
   }
-  else if (m.state === 'error') st.innerHTML = `<span class="bad">Nem sikerult: ${esc(m.text)}</span>`;
+  else if (m.state === 'error') st.innerHTML = `<span class="bad">Nem sikerült: ${esc(m.text)}</span>`;
 });
 glass.on('pw-export', m => {
   const box = $('#iPwExp'); if (!box || box.classList.contains('hidden')) return;

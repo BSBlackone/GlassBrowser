@@ -18,6 +18,9 @@ let hooks = {}; // main.js tölti ki: setupWebContents, extensions, sessionFor
 const windows = new Set();
 let tabSeq = 0;
 const probes = new Map(); // altatás előtti lekérdezések: nonce -> válasz-függvény
+// webContents → tulajdonos (fül vagy ablak) – a fromWebContents így azonnali (minden billentyűleütésnél,
+// minden blokkolt kérésnél hívódik; korábban minden ablak minden fülét végignéztük)
+const owners = new WeakMap();
 
 function isInternal(u) { return /^glass:/i.test(u || ''); }
 function displayUrl(u) {
@@ -77,6 +80,7 @@ class Tab {
     if (view.setBorderRadius) view.setBorderRadius(RADIUS);
     this.view = view;
     this.wc = view.webContents;
+    owners.set(this.wc, { tab: this });
     this.sleeping = false;
     this.playing = false; this.subEdited = false;
     this.bind();
@@ -89,7 +93,8 @@ class Tab {
   }
   load(url) {
     this.url = url;
-    if (!this.wc) return this.wake();
+    // alvó fül új címmel: NE a régi előzményeit állítsuk vissza (az a régi oldalt töltötte volna be)
+    if (!this.wc) { this.nav = null; this.scroll = null; return this.wake(); }
     this.wc.loadURL(url).catch(() => {});
   }
   bind() {
@@ -103,7 +108,9 @@ class Tab {
     });
     wc.on('did-navigate', (_, url, code) => {
       this.subEdited = false; this.playing = false;
-      this.url = url; this.favicon = isInternal(url) ? null : this.favicon;
+      // másik webhelyre lépve az előző oldal ikonja ne maradjon a fülön (ha az új oldalnak nincs saját)
+      const sameSite = adblock.host(url) === adblock.host(this.url);
+      this.url = url; this.favicon = isInternal(url) || !sameSite ? null : this.favicon;
       this.secure = url.startsWith('https:') ? true : url.startsWith('http:') ? false : null;
       if (code < 400) history.visit(url, wc.getTitle(), this.incognito);
       upd(); this.bw.saveSoon();
@@ -132,7 +139,8 @@ class Tab {
     wc.on('leave-html-full-screen', () => this.bw.setHtmlFullscreen(false));
     wc.on('found-in-page', (_, r) => this.bw.ui('find-result', { id: this.id, active: r.activeMatchOrdinal, total: r.matches }));
     wc.on('focus', () => this.bw.closePopup('focus'));
-    wc.on('destroyed', () => { if (this.wc === wc) { this.wc = null; this.view = null; } });
+    const wcId = wc.id;
+    wc.on('destroyed', () => { adblock.resetCount(wcId); if (this.wc === wc) { this.wc = null; this.view = null; } });
   }
   setZoom(z) {
     this.zoom = Math.max(.25, Math.min(5, Math.round(z * 100) / 100));
@@ -222,7 +230,12 @@ class BrowserWin {
     this.htmlFs = false;
     this.popup = null;
     this.closed = [];
-    const b = bounds || {};
+    const b = Object.assign({}, bounds || {});
+    // a mentett hely egy azóta lecsatlakoztatott monitoron lehet → akkor ne a képernyőn kívül nyíljon meg
+    if (b.x != null && b.y != null) {
+      const vis = screen.getAllDisplays().some(d => { const a = d.workArea; return b.x + 120 > a.x && b.x < a.x + a.width - 60 && b.y + 40 > a.y && b.y < a.y + a.height - 40; });
+      if (!vis) { delete b.x; delete b.y; }
+    }
     this.win = new BrowserWindow({
       width: b.width || 1360, height: b.height || 860, x: b.x, y: b.y,
       minWidth: 520, minHeight: 360,
@@ -245,6 +258,7 @@ class BrowserWin {
     });
     this.win.on('page-title-updated', e => e.preventDefault()); // a cím a fülből jön, nem a keret HTML-jéből
     this.win.loadFile(path.join(UI_DIR, 'index.html'));
+    owners.set(this.win.webContents, { bw: this });
     hooks.setupWebContents(this.win.webContents, null, this);
     if (maximized) this.win.maximize();
     this.win.once('ready-to-show', () => this.win.show());
@@ -253,7 +267,7 @@ class BrowserWin {
     this.win.on('unmaximize', () => this.ui('win-state', this.winState()));
     this.win.on('enter-full-screen', () => { this.ui('win-state', this.winState()); this.layout(); });
     this.win.on('leave-full-screen', () => { this.ui('win-state', this.winState()); this.layout(); });
-    this.win.on('blur', () => { if (this.popup && !['perm', 'pwsave'].includes(this.popup.kind)) this.closePopup('blur'); });
+    this.win.on('blur', () => { if (this.popup && !['perm', 'pwsave', 'auth'].includes(this.popup.kind)) this.closePopup('blur'); });
     this.focusedAt = Date.now();
     this.win.on('focus', () => { BrowserWin.lastFocused = this; this.focusedAt = Date.now(); });
     this.win.on('close', () => { hooks.saveSession && hooks.saveSession(true, this); });
@@ -262,12 +276,14 @@ class BrowserWin {
       this.tabs = [];
       windows.delete(this);
       if (BrowserWin.lastFocused === this) BrowserWin.lastFocused = [...windows].pop() || null;
-      hooks.saveSession && hooks.saveSession();
+      if (this.incognito && hooks.incognitoClosed) hooks.incognitoClosed();
+      else if (hooks.saveSession) hooks.saveSession();
     });
     // felugró felület (menük, javaslatok, letöltések, pajzs) – az oldal fölött, átlátszó háttérrel
     this.overlay = new WebContentsView({ webPreferences: { preload: path.join(PRELOAD, 'ui.js'), contextIsolation: true, sandbox: false, spellcheck: false, additionalArguments: ['--gb-overlay=1', `--gb-incognito=${incognito ? 1 : 0}`, `--gb-platform=${process.platform}`] } });
     this.overlay.setBackgroundColor('#00000000');
     this.overlay.webContents.loadFile(path.join(UI_DIR, 'overlay.html'));
+    owners.set(this.overlay.webContents, { bw: this });
     hooks.setupWebContents(this.overlay.webContents, null, this);
     windows.add(this);
     BrowserWin.lastFocused = this;
@@ -423,13 +439,14 @@ class BrowserWin {
   closePopup(why) {
     if (!this.popup) return;
     const k = this.popup.kind;
-    if (why === 'focus' && (k === 'perm' || k === 'pwsave')) return;
+    if (why === 'focus' && (k === 'perm' || k === 'pwsave' || k === 'auth')) return;
     this.popup = null;
     try { this.win.contentView.removeChildView(this.overlay); } catch {}
     this.ov('popup-close', {});
     this.ui('popup-closed', { kind: k });
     if (k === 'perm' && this.permResolve) { this.permResolve(null); this.permResolve = null; }
     if (k === 'pwsave' && this.pwResolve) { this.pwResolve(null); this.pwResolve = null; }
+    if (k === 'auth' && this.authResolve) { this.authResolve(null); this.authResolve = null; }
   }
 
   sendTab(t) {
@@ -568,6 +585,11 @@ function toNewWindow(bw, t, at) {
 }
 
 function fromWebContents(wc) {
+  const o = wc && owners.get(wc);
+  if (o) {
+    if (o.bw) { if (windows.has(o.bw)) return { bw: o.bw, tab: null }; }
+    else { const t = o.tab; if (t.wc === wc && windows.has(t.bw) && t.bw.tabs.includes(t)) return { bw: t.bw, tab: t }; }
+  }
   for (const w of windows) {
     if (w.win.webContents === wc || w.overlay.webContents === wc) return { bw: w, tab: null };
     const t = w.tabs.find(t => t.wc === wc);

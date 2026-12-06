@@ -121,9 +121,22 @@ function loginUA(wc) {
   });
 }
 const sessions = new Map();
+// Inkognitó: az összes nyitott inkognitó ablak EGY közös, csak memóriában élő munkamenetet használ
+// (mint a Chrome-ban – a bejelentkezés látszik a másik inkognitó ablakban is, és a fül átvihető
+// inkognitó ablakok között). Ha az utolsó inkognitó ablak is bezárul, a munkamenetet eldobjuk és
+// letöröljük; a következő inkognitó ablak már tiszta lappal indul.
+let incogSes = null;
 function sessionFor(incognito) {
   if (!incognito) return setupSession(session.fromPartition(PART), false);
-  return setupSession(session.fromPartition('incognito-' + Date.now().toString(36)), true);
+  if (!incogSes) incogSes = setupSession(session.fromPartition('incognito-' + Date.now().toString(36)), true);
+  return incogSes;
+}
+function incognitoClosed() {
+  if (!incogSes || [...windows].some(w => w.incognito && !w.win.isDestroyed())) return;
+  const ses = incogSes; incogSes = null; sessions.delete(ses);
+  ses.clearStorageData().catch(() => {}); ses.clearCache().catch(() => {});
+  // az inkognitó letöltések listája is felejtődjön el
+  for (const [id, d] of [...incogDls]) if (d.state !== 'progressing') incogDls.delete(id);
 }
 function setupSession(ses, incognito) {
   if (sessions.has(ses)) return ses;
@@ -158,7 +171,7 @@ function glassProtocol(req) {
   if (u.pathname === '/' || u.pathname === '') file = path.join(root, 'pages', PAGES[u.host] || 'newtab.html');
   else if (u.pathname.startsWith('/ui/')) file = path.join(root, 'ui', decodeURIComponent(u.pathname.slice(4)));
   else file = path.join(root, 'pages', decodeURIComponent(u.pathname.slice(1)));
-  if (!file.startsWith(root)) return new Response('Nem található', { status: 404 });
+  if (!file.startsWith(root + path.sep)) return new Response('Nem található', { status: 404 });
   return net.fetch(pathToFileURL(file).href).then(r => {
     // frissítés után se maradjon régi változat a gyorsítótárban
     const h = new Headers(r.headers); h.set('Cache-Control', 'no-store');
@@ -200,9 +213,14 @@ function onPermission(wc, perm, cb, details) {
 
 /* ---------- letöltések ---------- */
 const dls = new Map(); // id -> { item, info }
+// az inkognitó letöltések csak memóriában (korábban a közös listába kerültek, és a következő normál
+// letöltés mentésekor a downloads.json-ba is kiíródtak)
+const incogDls = new Map(); // id -> info
 let dlSeq = Date.now();
 function dlList() {
-  return store.get().downloads.data.slice(-200).reverse();
+  const saved = store.get().downloads.data.slice(-200).reverse();
+  if (!incogDls.size) return saved;
+  return [...incogDls.values(), ...saved].sort((a, b) => (b.start || 0) - (a.start || 0));
 }
 function dlSave(info) {
   const s = store.get().downloads;
@@ -254,7 +272,7 @@ function onDownload(item, wc, incognito) {
     if (state === 'completed' && IS_MAC) app.dock && app.dock.downloadFinished(info.path);
   });
   if (!incognito) dlSave(info);
-  else store.get().downloads.data.push(info);
+  else incogDls.set(id, info);
   const { bw, tab } = fromWebContents(wc);
   (bw || lastWin()) && (bw || lastWin()).ui('download-started', { name: info.name });
   // ha a lap csak a letöltés miatt nyílt meg (nincs előzménye), bezárjuk, különben visszaáll az előző címre
@@ -267,7 +285,7 @@ function onDownload(item, wc, incognito) {
   dlBroadcast();
 }
 function dlAction(id, act) {
-  const d = dls.get(id), info = d ? d.info : store.get().downloads.data.find(x => x.id === id);
+  const d = dls.get(id), info = d ? d.info : incogDls.get(id) || store.get().downloads.data.find(x => x.id === id);
   if (!info) return;
   if (act === 'pause' && d) d.item.pause();
   else if (act === 'resume' && d) d.item.canResume() && d.item.resume();
@@ -275,7 +293,7 @@ function dlAction(id, act) {
   else if (act === 'open') shell.openPath(info.path);
   else if (act === 'show') shell.showItemInFolder(info.path);
   else if (act === 'retry') { const w = lastWin(); if (w && w.active && w.active.wc) w.active.wc.downloadURL(info.url); }
-  else if (act === 'remove') { const s = store.get().downloads; s.data = s.data.filter(x => x.id !== id); s.save(); }
+  else if (act === 'remove') { incogDls.delete(id); const s = store.get().downloads; s.data = s.data.filter(x => x.id !== id); s.save(); }
   dlBroadcast();
 }
 
@@ -466,7 +484,7 @@ function shortcut(bw, input) {
     if (code === 'KeyB' && sh) return go('toggle-bookmarks-bar');
     if (code === 'KeyH' && !IS_MAC) return go('open-page', 'history');
     if (code === 'KeyY' && IS_MAC) return go('open-page', 'history');
-    if (code === 'KeyJ') return go('open-page', 'downloads');
+    if (code === 'KeyJ' && !sh) return go('open-page', 'downloads'); // Ctrl+Shift+J: fejlesztői eszközök (lent)
     if (code === 'Equal' || code === 'NumpadAdd' || k === '+') return go('zoom', 1);
     if (code === 'Minus' || code === 'NumpadSubtract') return go('zoom', -1);
     if (code === 'Digit0' || code === 'Numpad0') return go('zoom', 0);
@@ -511,8 +529,10 @@ function setupWebContents(wc, tab, bwHint) {
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     return;
   }
-  // weboldal nem navigálhat belső (glass://) oldalra
-  wc.on('will-navigate', (e, url) => { if (/^glass:/i.test(url) && !/^glass:/i.test(wc.getURL())) e.preventDefault(); });
+  // weboldal nem navigálhat belső (glass://) oldalra – közvetlenül sem, és szerveroldali átirányítással sem
+  const noGlass = (e, url) => { if (/^glass:/i.test(url) && !/^glass:/i.test(wc.getURL())) e.preventDefault(); };
+  wc.on('will-navigate', noGlass);
+  wc.on('will-redirect', noGlass);
   loginUA(wc);
   wc.on('did-navigate', () => pwNavigated(wc));
   wc.on('did-navigate-in-page', (_, __, main) => { if (main) pwNavigated(wc); });
@@ -538,7 +558,17 @@ function setupWebContents(wc, tab, bwHint) {
     const r = dialog.showMessageBoxSync(BrowserWindow.fromWebContents(wc) || undefined, { type: 'question', buttons: ['Elhagyás', 'Maradok'], defaultId: 1, cancelId: 1, title: 'Elhagyod az oldalt?', message: 'Az oldalon lehetnek mentetlen módosítások.' });
     if (r === 0) e.preventDefault();
   });
-  wc.on('login', (e, details, info, cb) => { /* HTTP hitelesítés: a Chromium alap párbeszéde nincs, ezért kihagyjuk */ });
+  // HTTP hitelesítés (pl. routerek, NAS-ok admin felülete): az Electronban nincs beépített ablak, eddig
+  // ezért ezek az oldalak egyszerűen nem nyíltak meg – most saját bejelentkező panelt kérünk
+  wc.on('login', (e, details, info, cb) => {
+    const { bw, tab: t } = fromWebContents(wc);
+    if (!bw || !t) return;
+    e.preventDefault();
+    if (bw.authResolve) bw.authResolve(null);
+    if (bw.active !== t) bw.select(t.id);
+    bw.authResolve = (ans) => { bw.authResolve = null; if (ans && typeof ans.user === 'string') cb(ans.user, String(ans.pass || '')); else cb(); };
+    bw.openPopup('auth', { host: info.host + (info.port && ![80, 443].includes(info.port) ? ':' + info.port : ''), realm: String(info.realm || '').slice(0, 200), proxy: !!info.isProxy, secure: /^https:/.test(details.url || '') });
+  });
 }
 
 /* ---------- parancsok ---------- */
@@ -599,6 +629,7 @@ function cmd(bw, name, a) {
     case 'popup-close': return bw.closePopup(a || 'ui');
     case 'perm-answer': if (bw.permResolve) bw.permResolve(a); bw.closePopup('done'); return;
     case 'pw-answer': if (bw.pwResolve) bw.pwResolve(a); bw.closePopup('done'); return;
+    case 'auth-answer': if (bw.authResolve) bw.authResolve(a); bw.closePopup('done'); return;
     case 'shield-toggle': { if (!t) return; const h = adblock.host(t.url); if (!h) return; adblock.toggleSite(h); bw.sendTab(t); if (wc) wc.reload(); return; }
     case 'download': return dlAction(a.id, a.act);
     case 'update-install': return updater.install();
@@ -695,7 +726,7 @@ const pageApi = {
   setBookmarks: (arr) => { history.setBookmarks(arr); broadcastUI('bookmarks', history.bookmarks()); return history.bookmarks(); },
   downloads: () => dlList(),
   download: ({ id, act }) => dlAction(id, act),
-  downloadsClear: () => { const s = store.get().downloads; s.data = s.data.filter(d => d.state === 'progressing'); s.save(); dlBroadcast(); },
+  downloadsClear: () => { const s = store.get().downloads; s.data = s.data.filter(d => d.state === 'progressing'); s.save(); for (const [k, v] of [...incogDls]) if (v.state !== 'progressing') incogDls.delete(k); dlBroadcast(); },
   pickDir: async () => { const r = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; },
   extensions: () => extList(),
   extRemove: async (id) => {
@@ -743,7 +774,14 @@ const pageApi = {
     return app.isDefaultProtocolClient('https');
   },
   isDefault: () => app.isDefaultProtocolClient('https'),
-  open: ({ url, newTab }) => { const bw = lastWin(); if (!bw) return; const u = resolveInput(url); if (!u) return; if (newTab) bw.newTab({ url: u }); else if (bw.active) bw.active.load(u); },
+  // a kérő lap saját ablakában/fülén (korábban mindig az utoljára fókuszált ablak aktív fülén nyílt meg)
+  open: ({ url, newTab }, e) => {
+    const own = e && e.sender ? fromWebContents(e.sender) : {};
+    const bw = own.bw || lastWin(); if (!bw) return;
+    const u = resolveInput(url); if (!u) return;
+    const tab = own.tab || bw.active;
+    if (newTab || !tab) bw.newTab({ url: u, opener: tab && tab.id }); else { tab.load(u); if (tab.wc) tab.wc.focus(); }
+  },
   hubGet: () => shell.openExternal('https://github.com/BSBlackone/GlassHub/releases/latest'),
   /* ---------- jelszavak ---------- */
   passwords: () => ({ list: passwords.all(), encrypted: passwords.encrypted() }),
@@ -909,7 +947,7 @@ function pwTabOf(e) {
   if (!bw || !tab) return null;
   return { bw, tab, url: f.url };
 }
-ipcMain.handle('pw:get', (e) => { const t = pwTabOf(e); if (!t || !/^https?:/.test(t.url)) return []; return passwords.match(t.url).map(l => ({ id: l.id, user: l.user, pass: l.pass })); });
+ipcMain.handle('pw:get', (e) => { const t = pwTabOf(e); if (!t || !/^https?:/.test(t.url)) return []; return passwords.match(t.url).map(l => ({ id: l.id, user: l.user, pass: l.pass, exact: l.exact })); });
 ipcMain.on('pw:used', (e, id) => { if (pwTabOf(e)) passwords.touch(String(id)); });
 ipcMain.on('pw:offer', (e, d) => {
   const t = pwTabOf(e); if (!t || t.tab.incognito || !d || typeof d.pass !== 'string' || !d.pass || d.pass.length > 512) return;
@@ -954,13 +992,14 @@ function saveSession(immediate, closing) {
     if (!normal.length) return;
     list = normal;
   }
-  const doSave = () => {
+  const doSave = (sync) => {
     const s = store.get().session;
     s.data = { windows: list.filter(w => !w.win.isDestroyed() && w.tabs.length).map(w => w.serialize()), t: Date.now() };
-    s.flush();
+    // menet közben aszinkron (nem akasztja a felületet), bezáráskor/kilépéskor szinkron
+    if (sync) s.flush(); else s.flushAsync();
   };
   clearTimeout(saveTimer);
-  if (immediate) doSave(); else saveTimer = setTimeout(doSave, 1500);
+  if (immediate) doSave(true); else saveTimer = setTimeout(() => doSave(false), 1500);
 }
 
 /* ---------- IPC ---------- */
@@ -988,7 +1027,8 @@ ipcMain.handle('ui:invoke', async (e, name, a) => {
 });
 ipcMain.handle('page:invoke', async (e, name, a) => {
   const url = (e.senderFrame && e.senderFrame.url) || e.sender.getURL();
-  if (!url.startsWith('glass:')) throw new Error('tiltott');
+  // csak a belső oldal saját fő kerete hívhatja (beágyazott keretből soha)
+  if (!url.startsWith('glass:') || (e.senderFrame && e.senderFrame.parent)) throw new Error('tiltott');
   const f = pageApi[name]; if (!f) throw new Error('ismeretlen: ' + name);
   return f(a, e);
 });
@@ -1039,7 +1079,7 @@ app.whenReady().then(() => {
   app.userAgentFallback = cleanUA(app.userAgentFallback);
   nativeTheme.themeSource = 'dark';
   store.init();
-  W.setHooks({ setupWebContents, sessionFor, saveSession, get extensions() { return extensions; } });
+  W.setHooks({ setupWebContents, sessionFor, saveSession, incognitoClosed, get extensions() { return extensions; } });
   if (IS_MAC) Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
   else Menu.setApplicationMenu(null);
   setupExtensions();

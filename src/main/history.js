@@ -4,21 +4,24 @@ const store = require('./store');
 
 const MAX = 15000;
 let map = null;
+let topCache = null; // a „gyakran látogatott” lista (új lap) – csak változáskor számoljuk újra
 function m() {
   if (map) return map;
   map = new Map();
   for (const h of store.get().history.data) if (h && h.url) map.set(h.url, h);
+  // a tömböt csak mentéskor állítjuk elő (korábban minden látogatás / cím / ikon változásnál
+  // lemásoltuk a teljes, akár 15 000 elemes előzménylistát)
+  store.get().history.prepare = () => {
+    let arr = [...map.values()];
+    if (arr.length > MAX) {
+      arr.sort((a, b) => b.t - a.t); arr = arr.slice(0, MAX);
+      map = new Map(arr.map(h => [h.url, h]));
+    }
+    store.get().history.data = arr;
+  };
   return map;
 }
-function persist() {
-  const s = store.get().history;
-  let arr = [...m().values()];
-  if (arr.length > MAX) {
-    arr.sort((a, b) => b.t - a.t); arr = arr.slice(0, MAX);
-    map = new Map(arr.map(h => [h.url, h]));
-  }
-  s.data = arr; s.save(2000);
-}
+function persist() { topCache = null; store.get().history.save(2000); }
 const skip = u => !/^https?:/i.test(u);
 
 function visit(url, title, incognito) {
@@ -39,18 +42,21 @@ function setFavicon(url, fav, incognito) {
 function score(h, now) { return (h.n || 1) * 2 + Math.max(0, 30 - (now - h.t) / 864e5); }
 
 // címsor-javaslatok a helyi előzményekből és könyvjelzőkből
+// a kereséshez előkészített (kisbetűs, séma nélküli) cím – elemenként egyszer számoljuk
+const bareCache = new WeakMap();
+const bare = u => u.replace(/^https?:\/\/(www\.)?/i, '');
+function bareLower(h) { let v = bareCache.get(h); if (v === undefined) { v = bare(h.url).toLowerCase(); bareCache.set(h, v); } return v; }
 function suggest(q, limit = 6) {
   q = q.trim().toLowerCase(); if (!q) return [];
   const now = Date.now(), out = [], seen = new Set();
-  const bare = u => u.replace(/^https?:\/\/(www\.)?/i, '');
   for (const b of store.get().bookmarks.data) {
     if ((b.title || '').toLowerCase().includes(q) || bare(b.url).toLowerCase().includes(q)) { out.push({ type: 'bookmark', url: b.url, title: b.title, s: 1000 + (bare(b.url).toLowerCase().startsWith(q) ? 500 : 0) }); seen.add(b.url); }
   }
   for (const h of m().values()) {
     if (seen.has(h.url)) continue;
-    const u = bare(h.url).toLowerCase(), t = (h.title || '').toLowerCase();
+    const u = bareLower(h);
     let s = 0;
-    if (u.startsWith(q)) s = 300; else if (u.includes(q)) s = 100; else if (t.includes(q)) s = 60; else continue;
+    if (u.startsWith(q)) s = 300; else if (u.includes(q)) s = 100; else if (h.title && h.title.toLowerCase().includes(q)) s = 60; else continue;
     out.push({ type: 'history', url: h.url, title: h.title, s: s + score(h, now) });
   }
   out.sort((a, b) => b.s - a.s);
@@ -58,6 +64,7 @@ function suggest(q, limit = 6) {
 }
 // a leggyakrabban látogatott oldalak (új lap)
 function top(n = 8) {
+  if (topCache && topCache.n >= n) return topCache.list.slice(0, n);
   const byHost = new Map();
   for (const h of m().values()) {
     let host; try { host = new URL(h.url).hostname; } catch { continue; }
@@ -65,7 +72,9 @@ function top(n = 8) {
     if (!e || e.n < h.n) byHost.set(host, { ...h, n: (h.n || 1) + (e ? e.n : 0) });
     else e.n += h.n || 1;
   }
-  return [...byHost.values()].sort((a, b) => b.n - a.n).slice(0, n).map(h => ({ url: h.url, title: h.title, fav: h.fav }));
+  const list = [...byHost.values()].sort((a, b) => b.n - a.n).slice(0, n).map(h => ({ url: h.url, title: h.title, fav: h.fav }));
+  topCache = { n, list };
+  return list.slice();
 }
 function list({ q = '', offset = 0, limit = 200 } = {}) {
   q = q.toLowerCase();
@@ -94,7 +103,14 @@ function clear(sinceMs) {
 
 /* ---------- könyvjelzők ---------- */
 const bm = () => store.get().bookmarks;
-function isBookmarked(url) { return bm().data.some(b => b.url === url); }
+// a fülek állapotához (minden frissítésnél, minden fülre) – Set-ben, nem lineáris kereséssel.
+// A könyvjelzők tömbje cserélődik vagy a hossza változik, amikor módosul → ebből tudjuk, hogy elavult.
+let bmSet = null, bmRef = null, bmLen = -1;
+function isBookmarked(url) {
+  const d = bm().data;
+  if (d !== bmRef || d.length !== bmLen) { bmSet = new Set(d.map(b => b.url)); bmRef = d; bmLen = d.length; }
+  return bmSet.has(url);
+}
 function toggleBookmark(url, title) {
   const s = bm(), i = s.data.findIndex(b => b.url === url);
   if (i >= 0) s.data.splice(i, 1); else s.data.push({ id: Date.now().toString(36), url, title: title || url });
